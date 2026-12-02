@@ -15,6 +15,7 @@ import { adminDb } from "./firebaseAdmin.js";
 import { requireLogin, requireFarmer, requireBuyer } from "./auth.js";
 import { readPageQuery, paginate } from "./paginate.js";
 import { cleanCropName } from "./crops.js";
+import { tellPages } from "./live.js";
 
 const router = express.Router();
 const MAX_ITEMS = 20; // the most different listings in one checkout
@@ -114,6 +115,7 @@ router.post("/", requireLogin, requireBuyer, async (req, res) => {
         const order = {
           listingId: listing.id,
           crop: cleanCropName(data.crop),
+          title: data.title || "", // the farmer's listing title, so the order is easy to recognize
           quantityKg: quantityKg,
           pricePerKg: data.pricePerKg, // the price at the time of ordering
           total: Math.round(quantityKg * data.pricePerKg * 100) / 100, // rounded to centavos
@@ -140,6 +142,8 @@ router.post("/", requireLogin, requireBuyer, async (req, res) => {
     if (result.error) {
       return res.status(result.status).json({ error: result.error }); // 403, 404 or 409
     }
+    // Open pages update by themselves: the buyer's, each farmer's, and the Marketplace (the stock went down)
+    await tellPages([req.user.uid, ...result.orders.map((o) => o.farmerId)], true);
     res.status(201).json(result.orders); // 201 Created
   } catch (error) {
     console.error(error);
@@ -240,7 +244,10 @@ router.post("/hide-finished", requireLogin, async (req, res) => {
         hidden++;
       }
     }
-    if (hidden > 0) await batch.commit();
+    if (hidden > 0) {
+      await batch.commit();
+      await tellPages([req.user.uid], false); // this person's other open tabs update too
+    }
     res.status(200).json({ hidden: hidden }); // 200 OK, like { hidden: 4 }
   } catch (error) {
     console.error(error);
@@ -273,6 +280,7 @@ router.patch("/:id/hidden", requireLogin, async (req, res) => {
       return res.status(409).json({ error: `Only finished orders can be hidden. This one is ${data.status}.` });
     }
     await orderRef.update({ [hiddenField]: hidden });
+    await tellPages([req.user.uid], false); // this person's other open tabs update too
     res.status(200).json({ id: order.id, hidden: hidden }); // 200 OK
   } catch (error) {
     console.error(error);
@@ -353,6 +361,8 @@ router.patch("/:id", requireLogin, async (req, res) => {
     if (result.error) {
       return res.status(result.status).json({ error: result.error }); // 403, 404 or 409
     }
+    // Both people's pages update, and the Marketplace too (declined or cancelled kilos go back)
+    await tellPages([result.order.buyerId, result.order.farmerId], true);
     res.status(200).json(result.order); // 200 OK
   } catch (error) {
     console.error(error);

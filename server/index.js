@@ -16,7 +16,9 @@ import ordersRouter from "./orders.js";
 
 const app = express();
 app.use(cors()); // lets our React app (a different port) call this server
-app.use(express.json()); // lets the server read the JSON that React sends with POST and PATCH
+// express.json() lets the server read the JSON that React sends with POST and PATCH.
+// The limit is 2 MB (the default is 100 KB) because a listing can now carry a crop photo.
+app.use(express.json({ limit: "2mb" }));
 
 // ---- The cache: we keep PSA's prices for one hour so pages load fast ----
 const ONE_HOUR = 60 * 60 * 1000;
@@ -210,6 +212,10 @@ app.use((req, res) => {
 // 500 Internal Server Error instead of stopping the server
 app.use((error, req, res, next) => {
   // express.json() could not read the data, because it isn't real JSON
+  // The request was bigger than 2 MB (a photo that wasn't made smaller first)
+  if (error.type === "entity.too.large") {
+    return res.status(413).json({ error: "The photo is too big. Please choose a smaller photo." }); // 413 Payload Too Large
+  }
   if (error.type === "entity.parse.failed") {
     return res.status(400).json({ error: "The data sent to the server isn't valid JSON." }); // 400
   }

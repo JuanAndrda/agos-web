@@ -7,6 +7,10 @@
 // so they get no box, and their own listings say "This is your listing".
 // Since Nov 20 there are many crops (71 since Nov 21), so there is also a Category filter (Fruits, Beans, ...).
 // The category of each crop comes from our crop catalog: GET /api/crops.
+// Dec 2: real-time. When any listing changes (a new crop, a new price, sold out...), the page
+// loads the current page again by itself (listenForChanges, see liveService.js).
+// Dec 2: the Town filter is a box you can type in (SearchSelect.js), and while you type in the
+// search box, matching crop names appear under it, so one tap picks the exact crop.
 import { useEffect, useState } from "react";
 import { getAvailableListings } from "../services/listingsService";
 import { getCropPhotos } from "../services/wikipediaService";
@@ -18,6 +22,8 @@ import Loading from "../components/Loading";
 import ErrorMessage from "../components/ErrorMessage";
 import AddToCart from "../components/AddToCart";
 import Pagination from "../components/Pagination";
+import SearchSelect from "../components/SearchSelect";
+import { listenForChanges } from "../services/liveService";
 
 // user, cart and setCart are props from App.js
 function Marketplace({ user, cart, setCart }) {
@@ -50,6 +56,7 @@ function Marketplace({ user, cart, setCart }) {
   // The category names for the Category filter, from our crop catalog (GET /api/crops).
   // The server checks each listing's category itself.
   const [categories, setCategories] = useState([]);
+  const [cropNames, setCropNames] = useState([]); // every crop name, for the suggestions under the search
 
   // The name in the browser tab
   useEffect(() => {
@@ -72,6 +79,7 @@ function Marketplace({ user, cart, setCart }) {
     try {
       const data = await getCrops();
       setCategories(data.categories);
+      setCropNames(data.crops.map((c) => c.name));
     } catch (err) {
       console.error("No categories:", err);
     }
@@ -81,6 +89,14 @@ function Marketplace({ user, cart, setCart }) {
   useEffect(() => {
     loadCategories();
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // REAL-TIME: while this page is open, listen for listing changes. When one comes, add 1 to
+  // reloadCount, which runs the loading code below again (same page, same filters).
+  // The "return" stops listening when the page closes, so there is only ever ONE listener.
+  useEffect(() => {
+    const stopListening = listenForChanges("listings", () => setReloadCount((n) => n + 1));
+    return stopListening;
   }, []);
 
   // READ: GET /api/listings?page=...&filters... It runs when the page opens AND every time the
@@ -145,6 +161,17 @@ function Marketplace({ user, cart, setCart }) {
     setPage(1);
   }
 
+  // Up to 8 crop names that contain the typed letters (names that START with them first).
+  // None when the box is empty, or when it already holds a whole crop name.
+  const typed = search.trim().toLowerCase();
+  const suggestions =
+    typed === "" || cropNames.some((name) => name.toLowerCase() === typed)
+      ? []
+      : cropNames
+          .filter((name) => name.toLowerCase().includes(typed))
+          .sort((a, b) => (a.toLowerCase().startsWith(typed) ? 0 : 1) - (b.toLowerCase().startsWith(typed) ? 0 : 1))
+          .slice(0, 8);
+
   const filtersOn = search.trim() !== "" || category !== "" || town !== "" || minPrice !== "" || maxPrice !== "";
 
   // A max price below the min price can never match anything, so we explain it
@@ -170,7 +197,23 @@ function Marketplace({ user, cart, setCart }) {
 
       {/* The filters: the search on its own row, then the dropdowns in one row */}
       <div className="filters toolbar">
-        <SearchBar id="listing-search" label="Search a crop" value={search} onChange={(value) => changeFilter(setSearch, value)} placeholder="e.g. eggplant" />
+        <SearchBar
+          id="listing-search"
+          label="Search a crop"
+          value={search}
+          onChange={(value) => changeFilter(setSearch, value)}
+          placeholder="Start typing, e.g. pe for pechay"
+        />
+        {/* Crop names that match what is typed: "p" shows many, "pec" shows Pechay. One tap picks one. */}
+        {suggestions.length > 0 && (
+          <div className="suggestions" aria-label="Matching crops">
+            {suggestions.map((name) => (
+              <button key={name} type="button" className="chip" onClick={() => changeFilter(setSearch, name)}>
+                {name}
+              </button>
+            ))}
+          </div>
+        )}
 
         <div className="filter-row">
           {categories.length > 0 && (
@@ -186,12 +229,15 @@ function Marketplace({ user, cart, setCart }) {
           )}
           <div className="field">
             <label htmlFor="town-filter">Town</label>
-            <select id="town-filter" value={town} onChange={(e) => changeFilter(setTown, e.target.value)}>
-              <option value="">All towns</option>
-              {TOWNS.map((t) => (
-                <option key={t}>{t}</option>
-              ))}
-            </select>
+            {/* 44 towns: a box you can type in instead of a long list (SearchSelect.js) */}
+            <SearchSelect
+              id="town-filter"
+              options={TOWNS}
+              value={town}
+              onChange={(value) => changeFilter(setTown, value)}
+              emptyLabel="All towns"
+              placeholder="Type a town"
+            />
           </div>
           <div className="field price-field">
             <label htmlFor="min-price">Min price per kg (₱)</label>

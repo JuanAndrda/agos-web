@@ -2671,3 +2671,92 @@ a.summary-box:hover {
     width: calc(100vw - 32px);
   }
 }
+
+/* =========================================================
+   17. Added Dec 2: crop suggestions, listing titles, photos, restock
+   ========================================================= */
+/* The matching crop names under the Marketplace search box */
+.suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: -6px 0 16px;
+}
+.suggestions .chip {
+  min-height: 32px;
+  padding: 4px 10px;
+}
+/* The crop name under a listing's title (a link to the crop's prices) */
+.listing-crop,
+.manage-crop {
+  font-size: 0.84rem;
+  color: var(--muted);
+  text-decoration: none;
+  margin-top: -6px;
+}
+.manage-crop {
+  display: block;
+  margin: 0 0 2px;
+}
+.listing-crop:hover,
+.manage-crop:hover {
+  color: var(--brand);
+  text-decoration: underline;
+}
+.manage-name {
+  min-width: 0;
+}
+.manage-name h3 {
+  overflow-wrap: anywhere;
+}
+.order-title {
+  font-family: var(--body);
+  font-weight: 500;
+  font-size: 0.86rem;
+  color: var(--muted);
+}
+.restock-help {
+  margin: -12px 0 16px;
+}
+/* The photo field in the listing form: a small preview, then the buttons */
+.photo-field {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.photo-preview {
+  flex-shrink: 0;
+  width: 112px;
+  height: 84px;
+  border-radius: var(--radius);
+  object-fit: cover;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.photo-preview-empty {
+  display: grid;
+  place-items: center;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.photo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.photo-actions .help,
+.photo-actions .field-error {
+  flex-basis: 100%;
+}
+/* The file box is hidden, so its "Add a photo" label shows the keyboard focus instead */
+.photo-actions input:focus-visible + label {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+@media (max-width: 600px) {
+  .photo-field {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

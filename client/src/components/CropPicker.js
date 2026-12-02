@@ -24,6 +24,15 @@ function CropPicker({ id, crops, categories, value, onChange, disabled, invalid,
   const matches = crops.filter(
     (crop) => crop.name.toLowerCase().includes(text) || crop.category.toLowerCase().includes(text)
   );
+  // Names that START with the typed letters come first ("pe" -> Pechay before Sweet pepper).
+  // sort() puts a before b when it returns a negative number.
+  if (text) {
+    matches.sort((a, b) => {
+      const aStarts = a.name.toLowerCase().startsWith(text) ? 0 : 1;
+      const bStarts = b.name.toLowerCase().startsWith(text) ? 0 : 1;
+      return aStarts - bStarts;
+    });
+  }
   const groups = groupByCategory(categories, matches);
   // The same crops in one list, in the order they appear on screen (for the arrow keys)
   const shownInOrder = [];

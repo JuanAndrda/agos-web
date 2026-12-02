@@ -2,14 +2,22 @@
 // before saving and explains what to fix. My Listings decides what "save" does.
 // The crop is chosen with CropPicker (search + groups), and the crop list comes from our
 // server's crop catalog: GET /api/crops.
+// Dec 2:
+// - a required TITLE, the farmer's own name for the listing (like "Juan's Farm: Fresh Pechay")
+// - an optional PHOTO of the farmer's own crop (made small in the browser, see photoService.js)
+// - the Town is a box you can type in (SearchSelect.js) instead of a list of 44 towns
+// - RESTOCK mode: a sold listing goes back on the Marketplace when the farmer enters new kilos
 import { useEffect, useState } from "react";
 import { TOWNS, formatPeso } from "../constants";
 import { getCrops } from "../services/cropsService";
 import { getCropInfo } from "../services/wikipediaService";
 import CropPicker from "./CropPicker";
+import SearchSelect from "./SearchSelect";
+import { makeSmallPhoto } from "../services/photoService";
 import ConfirmDialog from "./ConfirmDialog";
 
 const EMPTY_FORM = {
+  title: "",
   crop: "",
   quantityKg: "",
   pricePerKg: "",
@@ -21,7 +29,7 @@ const EMPTY_FORM = {
 };
 
 // The fields in the order they appear on screen, so we can find the first one with a problem
-const FIELD_ORDER = ["crop", "town", "quantityKg", "pricePerKg", "contactNumber", "notes"];
+const FIELD_ORDER = ["title", "crop", "town", "quantityKg", "pricePerKg", "contactNumber", "notes"];
 
 // "0917 123-4567" -> "09171234567": we keep only the digits (and a + at the start)
 function cleanNumber(text) {
@@ -32,6 +40,10 @@ function cleanNumber(text) {
 // "crops" is the crop catalog from our server (null if it didn't load).
 function checkForm(form, crops) {
   const errors = {};
+  const title = form.title.trim();
+  if (title.length < 3 || title.length > 80) {
+    errors.title = `Give your listing a title of 3 to 80 characters, like "Juan's Farm: Fresh Pechay".`;
+  }
   const quantity = Number(form.quantityKg);
   const price = Number(form.pricePerKg);
 
@@ -61,10 +73,18 @@ function checkForm(form, crops) {
 
 // "locked" is true when buyers have waiting or accepted orders on this listing (from My Listings).
 // Then the crop, price and town boxes are turned off, because the server won't allow changing them.
-function ListingForm({ initialValues, onSave, onCancel, saveText, locked }) {
+// restock = true when the farmer pressed "Restock" on a sold listing (see MyListings.js)
+function ListingForm({ initialValues, onSave, onCancel, saveText, locked, restock = false }) {
   const editing = Boolean(initialValues);
   const [form, setForm] = useState({ ...EMPTY_FORM, ...initialValues });
   const [askDiscard, setAskDiscard] = useState(false); // true = the "Discard your changes?" box is open
+  // The farmer's own photo. "newPhoto" = a photo chosen now (a small data URL), "removePhoto" =
+  // the old photo should go. "currentPhoto" = the photo the listing already has (edit form only).
+  const currentPhoto = initialValues ? initialValues.photoUrl : null;
+  const [newPhoto, setNewPhoto] = useState(null);
+  const [removePhoto, setRemovePhoto] = useState(false);
+  const [photoError, setPhotoError] = useState("");
+  const [photoBusy, setPhotoBusy] = useState(false);
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
@@ -153,9 +173,37 @@ function ListingForm({ initialValues, onSave, onCancel, saveText, locked }) {
   const chosenCrop = crops ? crops.find((crop) => crop.name === form.crop) : undefined;
   const suggestion = chosenCrop ? chosenCrop.latest : null;
 
+  // The farmer chose a photo: check it and make it small (photoService.js). A wrong file shows a
+  // message under the photo field, and the form keeps the photo it had.
+  async function handlePhoto(event) {
+    const file = event.target.files[0];
+    event.target.value = ""; // so choosing the same file again still counts as a change
+    if (!file) return;
+    setPhotoError("");
+    setPhotoBusy(true);
+    try {
+      setNewPhoto(await makeSmallPhoto(file));
+      setRemovePhoto(false);
+    } catch (err) {
+      setPhotoError(err.message);
+    } finally {
+      setPhotoBusy(false);
+    }
+  }
+
+  // "Remove photo": forget a new photo, or mark the saved one to be removed when saving
+  function handleRemovePhoto() {
+    setNewPhoto(null);
+    if (currentPhoto) setRemovePhoto(true);
+  }
+
+  // The photo to show in the form right now: the new one, else the saved one (unless removed)
+  const shownPhoto = newPhoto || (removePhoto ? null : currentPhoto);
+
   // Did the farmer type or change anything? We compare each field with how the form started.
   function hasChanges() {
     const start = { ...EMPTY_FORM, ...initialValues };
+    if (newPhoto || removePhoto) return true;
     return Object.keys(EMPTY_FORM).some((name) => String(form[name] || "") !== String(start[name] || ""));
   }
 
@@ -179,6 +227,7 @@ function ListingForm({ initialValues, onSave, onCancel, saveText, locked }) {
 
     // The listing we send to the server, with the numbers as real numbers
     const listing = {
+      title: form.title.trim(),
       crop: form.crop,
       quantityKg: Number(form.quantityKg),
       pricePerKg: Number(form.pricePerKg),
@@ -187,7 +236,13 @@ function ListingForm({ initialValues, onSave, onCancel, saveText, locked }) {
       contactNumber: cleanNumber(form.contactNumber),
       notes: form.notes.trim(),
     };
-    if (editing) listing.status = form.status; // only the edit form can change the status
+    // The status: Restock puts a sold listing back on the Marketplace (with the new kilos above).
+    // A normal edit keeps the status it had. A new listing gets "available" from the server.
+    if (restock) listing.status = "available";
+    else if (editing) listing.status = form.status;
+    // The photo: only sent when it changed
+    if (newPhoto) listing.photo = newPhoto;
+    else if (removePhoto) listing.removePhoto = true;
 
     setSaving(true);
     setSaveError("");
@@ -210,12 +265,23 @@ function ListingForm({ initialValues, onSave, onCancel, saveText, locked }) {
 
   return (
     <form id="listing-form" className="card listing-form" onSubmit={handleSubmit} noValidate>
-      <h2>{editing ? `Edit your ${initialValues.crop} listing` : "Post a crop"}</h2>
+      <h2>
+        {restock
+          ? `Restock your ${initialValues.crop} listing`
+          : editing
+          ? `Edit your ${initialValues.crop} listing`
+          : "Post a crop"}
+      </h2>
+      {restock && (
+        <p className="help restock-help">
+          Enter how many kilos you have now. When you save, the listing goes back on the Marketplace.
+        </p>
+      )}
 
       {locked && (
         <p className="lock-note">
           🔒 Buyers have open orders on this listing, so the crop, price and town are locked. You can still
-          change the kilos, harvest date, contact number, notes and status.
+          change the title, kilos, harvest date, contact number, notes and photo.
         </p>
       )}
       {Object.keys(errors).length > 0 && (
@@ -230,6 +296,26 @@ function ListingForm({ initialValues, onSave, onCancel, saveText, locked }) {
       )}
 
       <div className="form-grid">
+        {/* The listing title: the farmer's own name for it. The crop stays its own field below. */}
+        <div className="field field-wide">
+          <label htmlFor="title">Listing title</label>
+          <input
+            id="title"
+            name="title"
+            maxLength={80}
+            value={form.title}
+            onChange={handleChange}
+            placeholder="e.g. Juan's Farm: Fresh Pechay"
+            aria-invalid={Boolean(errors.title)}
+            aria-describedby={errors.title ? "title-error" : "title-help"}
+          />
+          {fieldError("title") || (
+            <p id="title-help" className="help">
+              Buyers see this name first. Make it your own, like your farm's name and the crop.
+            </p>
+          )}
+        </div>
+
         <div className="field">
           <label htmlFor="crop">Crop</label>
           {/* Our searchable, grouped crop list (CropPicker.js). The crop catalog comes from GET /api/crops. */}
@@ -258,32 +344,36 @@ function ListingForm({ initialValues, onSave, onCancel, saveText, locked }) {
           {cropPhoto && (
             <div className="crop-preview">
               <img src={cropPhoto} alt={`${form.crop}, from Wikipedia`} />
-              <span className="help">Buyers will see this photo of {form.crop}. No upload needed.</span>
+              <span className="help">If you don't add your own photo below, buyers see this photo of {form.crop}.</span>
             </div>
           )}
         </div>
 
         <div className="field">
           <label htmlFor="town">Town</label>
-          <select
+          {/* 44 towns: a box you can type in instead of a long list (SearchSelect.js) */}
+          <SearchSelect
             id="town"
-            name="town"
+            options={TOWNS}
             value={form.town}
-            onChange={handleChange}
+            onChange={(town) => {
+              setForm({ ...form, town: town });
+              if (errors.town) {
+                const otherErrors = { ...errors };
+                delete otherErrors.town; // a town is chosen now
+                setErrors(otherErrors);
+              }
+            }}
+            placeholder="Type your town"
             disabled={locked}
-            aria-invalid={Boolean(errors.town)}
-            aria-describedby={errors.town ? "town-error" : undefined}
-          >
-            <option value="">Choose your town</option>
-            {TOWNS.map((town) => (
-              <option key={town}>{town}</option>
-            ))}
-          </select>
+            invalid={Boolean(errors.town)}
+            describedBy={errors.town ? "town-error" : undefined}
+          />
           {fieldError("town")}
         </div>
 
         <div className="field">
-          <label htmlFor="quantityKg">Quantity (kg)</label>
+          <label htmlFor="quantityKg">{restock ? "Kilos you have now" : "Quantity (kg)"}</label>
           <input
             id="quantityKg"
             name="quantityKg"
@@ -382,15 +472,48 @@ function ListingForm({ initialValues, onSave, onCancel, saveText, locked }) {
           )}
         </div>
 
-        {editing && (
-          <div className="field">
-            <label htmlFor="status">Status</label>
-            <select id="status" name="status" value={form.status} onChange={handleChange}>
-              <option value="available">Available</option>
-              <option value="sold">Sold</option>
-            </select>
+        {/* The photo: optional. Without one, buyers see the crop's Wikipedia photo. */}
+        <div className="field field-wide">
+          <label htmlFor="photo">
+            Photo of your crop <span className="optional">(optional)</span>
+          </label>
+          <div className="photo-field">
+            {shownPhoto ? (
+              <img className="photo-preview" src={shownPhoto} alt="Your crop" />
+            ) : (
+              <span className="photo-preview photo-preview-empty" aria-hidden="true">
+                No photo
+              </span>
+            )}
+            <div className="photo-actions">
+              {/* The real file box is hidden; the label below looks like a button and opens it */}
+              <input
+                id="photo"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                className="visually-hidden"
+                onChange={handlePhoto}
+                aria-describedby="photo-help"
+              />
+              <label htmlFor="photo" className="btn btn-secondary btn-small">
+                {photoBusy ? "Preparing..." : shownPhoto ? "Change photo" : "Add a photo"}
+              </label>
+              {shownPhoto && (
+                <button type="button" className="btn btn-ghost btn-small" onClick={handleRemovePhoto}>
+                  Remove photo
+                </button>
+              )}
+              <p id="photo-help" className="help">
+                JPG, PNG or WebP, up to 5 MB. We make it smaller before sending.
+              </p>
+              {photoError && (
+                <p className="field-error" role="alert">
+                  {photoError}
+                </p>
+              )}
+            </div>
           </div>
-        )}
+        </div>
 
         <div className="field field-wide">
           <label htmlFor="notes">
@@ -414,7 +537,7 @@ function ListingForm({ initialValues, onSave, onCancel, saveText, locked }) {
       </div>
 
       <div className="form-actions">
-        <button type="submit" className="btn btn-primary" disabled={saving}>
+        <button type="submit" className="btn btn-primary" disabled={saving || photoBusy}>
           {saving ? "Saving..." : saveText}
         </button>
         <button type="button" className="btn btn-secondary" onClick={handleCancel} disabled={saving}>

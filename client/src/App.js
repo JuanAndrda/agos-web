@@ -152,7 +152,7 @@ function App() {
             path="/my-listings"
             element={
               <ProtectedRoute user={user} checkingLogin={checkingLogin} role="farmer">
-                <MyListings notify={notify} />
+                <MyListings user={user} notify={notify} />
               </ProtectedRoute>
             }
           />

@@ -30,5 +30,19 @@ service cloud.firestore {
     match /orders/{orderId} {
       allow read, write: if false;
     }
+
+    // listingPhotos (Dec 2): the farmers' crop photos. Only our server reads and writes them
+    // (server/photos.js); the browser gets a photo through GET /api/listings/:id/photo.
+    match /listingPhotos/{listingId} {
+      allow read, write: if false;
+    }
+
+    // live (Dec 2): the "something changed" signals for real-time updates (server/live.js).
+    // Each document holds only a time. Anyone logged in may READ them (to listen for changes),
+    // nobody may write them from the browser: only our server does.
+    match /live/{signalId} {
+      allow read: if request.auth != null;
+      allow write: if false;
+    }
   }
 }

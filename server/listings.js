@@ -1,4 +1,4 @@
-// listings.js: our own listings API, 5 endpoints. React calls these instead of talking to
+// listings.js: our own listings API, 6 endpoints. React calls these instead of talking to
 // Firestore directly, so the server can check every request before it touches the database.
 // Read each endpoint top to bottom. Every one follows the same steps:
 //   check who it is (requireLogin, requireFarmer) -> check the data -> use the database ->
@@ -11,12 +11,16 @@ import { adminDb } from "./firebaseAdmin.js";
 import { requireLogin, requireFarmer } from "./auth.js";
 import { findCrop, cleanCropName } from "./crops.js";
 import { readPageQuery, paginate } from "./paginate.js";
+import { tellPages } from "./live.js";
+import { checkPhoto, photoUrl } from "./photos.js";
 
 const router = express.Router();
 
 // The only fields a farmer may send. Anything else, like ownerId, is ignored,
 // so nobody can post a listing in someone else's name.
-const FIELDS = ["crop", "quantityKg", "pricePerKg", "town", "harvestDate", "contactNumber", "notes", "status"];
+// "title" (Dec 2) is the farmer's own name for the listing, like "Juan's Farm: Fresh Pechay".
+// The crop, price and stock stay separate fields, so search, filters and totals still work.
+const FIELDS = ["title", "crop", "quantityKg", "pricePerKg", "town", "harvestDate", "contactNumber", "notes", "status"];
 
 // Copies only the allowed fields from what React sent, and makes the numbers real numbers
 function pickFields(body) {
@@ -24,6 +28,7 @@ function pickFields(body) {
   for (const name of FIELDS) {
     if (body[name] !== undefined) fields[name] = body[name];
   }
+  if (typeof fields.title === "string") fields.title = fields.title.trim();
   if ("quantityKg" in fields) fields.quantityKg = Number(fields.quantityKg);
   if ("pricePerKg" in fields) fields.pricePerKg = Number(fields.pricePerKg);
   return fields;
@@ -34,6 +39,9 @@ function pickFields(body) {
 // because anyone can send a request to our server without using our form.
 function findProblems(f) {
   const problems = [];
+  if ("title" in f && !(typeof f.title === "string" && f.title.length >= 3 && f.title.length <= 80)) {
+    problems.push('Give your listing a title of 3 to 80 characters, like "Juan\'s Farm: Fresh Pechay".');
+  }
   // The crop must be in our catalog (crops.js), spelled exactly like it, e.g. "Banana"
   if ("crop" in f && !(typeof f.crop === "string" && findCrop(f.crop) && findCrop(f.crop).name === f.crop)) {
     problems.push("Choose a crop from our crop list.");
@@ -68,7 +76,14 @@ function toJson(doc) {
   const data = doc.data();
   // cleanCropName: a listing saved as "Banana (Saba)" before Nov 21 is shown as "Banana".
   // The database record itself is not changed.
-  return { id: doc.id, ...data, crop: cleanCropName(data.crop), createdAt: data.createdAt ? data.createdAt.toDate().toISOString() : null };
+  // photoUrl: where the browser can load the farmer's own photo (null = no photo, see photos.js)
+  return {
+    id: doc.id,
+    ...data,
+    crop: cleanCropName(data.crop),
+    photoUrl: photoUrl(doc.id, data.photoVersion),
+    createdAt: data.createdAt ? data.createdAt.toDate().toISOString() : null,
+  };
 }
 
 // Counts the orders of one listing that are still "open": "pending" (waiting for the farmer)
@@ -140,7 +155,8 @@ router.get("/", requireLogin, async (req, res) => {
     // 3. Keep only the listings that match EVERY filter. The category comes from our crop catalog.
     const matching = all.filter((l) => {
       const crop = findCrop(l.crop);
-      if (search && !l.crop.toLowerCase().includes(search)) return false;
+      // The search looks in the crop name AND the farmer's title ("pe" finds Pechay)
+      if (search && !l.crop.toLowerCase().includes(search) && !(l.title || "").toLowerCase().includes(search)) return false;
       if (category && !(crop && crop.category === category)) return false;
       if (town && l.town !== town) return false;
       if (minPrice !== null && l.pricePerKg < minPrice) return false;
@@ -193,9 +209,11 @@ router.get("/mine", requireLogin, requireFarmer, async (req, res) => {
 });
 
 // ---- POST /api/listings: post a new crop (farmers only) ----
+// React may also send "photo": the farmer's own crop photo as a data URL (optional, see photos.js)
 router.post("/", requireLogin, requireFarmer, async (req, res) => {
   // 1. Build the new listing from the allowed fields. Missing fields start empty, so they fail the check.
   const listing = {
+    title: "",
     crop: "",
     quantityKg: 0,
     pricePerKg: 0,
@@ -207,8 +225,13 @@ router.post("/", requireLogin, requireFarmer, async (req, res) => {
     status: "available", // a new listing always starts as available
   };
 
-  // 2. Check the data
+  // 2. Check the data (and the photo, if there is one)
   const problems = findProblems(listing);
+  let photo = null;
+  if (req.body && req.body.photo) {
+    photo = checkPhoto(req.body.photo);
+    if (photo.error) problems.push(photo.error);
+  }
   if (problems.length > 0) {
     return res.status(400).json({ error: problems.join(" ") }); // 400 Bad Request: wrong data
   }
@@ -216,19 +239,47 @@ router.post("/", requireLogin, requireFarmer, async (req, res) => {
   try {
     // 3. Use the database: save it. The SERVER fills in the owner from the checked token,
     //    so nobody can post a listing in someone else's name.
-    const ref = await adminDb.collection("listings").add({
+    //    A "batch" saves the listing and its photo together: both are saved, or neither.
+    const ref = adminDb.collection("listings").doc(); // a new empty document with a new ID
+    const batch = adminDb.batch();
+    batch.set(ref, {
       ...listing,
+      photoVersion: photo ? Date.now() : null,
       ownerId: req.user.uid,
       ownerName: req.user.name || "",
       createdAt: FieldValue.serverTimestamp(), // Firebase fills in the date and time
     });
+    if (photo) {
+      batch.set(adminDb.collection("listingPhotos").doc(ref.id), { ...photo, ownerId: req.user.uid });
+    }
+    await batch.commit();
     const saved = await ref.get();
+    await tellPages([req.user.uid], true); // open pages update by themselves (see live.js)
 
     // 4. Answer: 201 Created, with the new listing
     res.status(201).json(toJson(saved));
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: "We couldn't save your listing. Please try again." }); // 500
+  }
+});
+
+// ---- GET /api/listings/:id/photo: the farmer's own photo of a listing, as an image ----
+// No login needed: an <img> tag can't send our login token, and it is only a crop photo.
+// "Cache-Control" lets the browser keep it for a year: a new photo gets a new address (?v=...).
+router.get("/:id/photo", async (req, res) => {
+  try {
+    const doc = await adminDb.collection("listingPhotos").doc(req.params.id).get();
+    if (!doc.exists) {
+      return res.status(404).json({ error: "This listing has no photo." }); // 404 Not Found
+    }
+    const photo = doc.data();
+    res.set("Content-Type", photo.contentType);
+    res.set("Cache-Control", "public, max-age=31536000, immutable");
+    res.status(200).send(Buffer.from(photo.data, "base64")); // 200 OK, the picture itself
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "We couldn't load the photo." }); // 500
   }
 });
 
@@ -257,8 +308,23 @@ router.patch("/:id", requireLogin, async (req, res) => {
         return { status: 400, error: "Nothing to change. Send at least one field, like status." }; // 400
       }
       const problems = findProblems(changes);
+      // The photo: "photo" = a new or replaced photo, "removePhoto: true" = take it away
+      let photo = null;
+      if (req.body && req.body.photo) {
+        photo = checkPhoto(req.body.photo);
+        if (photo.error) problems.push(photo.error);
+      }
+      const removePhoto = Boolean(req.body && req.body.removePhoto === true);
       if (problems.length > 0) {
         return { status: 400, error: problems.join(" ") }; // 400 Bad Request
+      }
+
+      // RESTOCK (Dec 2): a SOLD listing goes back on the Marketplace only together with its new
+      // stock. Sending { status: "available" } alone is not enough: the farmer must also send
+      // quantityKg (more than 0), so buyers never see old kilos that aren't really there.
+      const wasSold = current.data().status === "sold";
+      if (wasSold && changes.status === "available" && !("quantityKg" in changes)) {
+        return { status: 400, error: "To sell this listing again, enter how many kilos you have now." }; // 400
       }
 
       // 3. The lock: if buyers have open orders, the crop, price and town can't change.
@@ -279,10 +345,19 @@ router.patch("/:id", requireLogin, async (req, res) => {
         }
       }
 
-      // 4. Use the database: save only the changed fields
+      // 4. Use the database: save only the changed fields (and the photo, in its own collection)
+      const photoRef = adminDb.collection("listingPhotos").doc(req.params.id);
+      if (photo) {
+        changes.photoVersion = Date.now(); // a new number, so browsers load the new photo
+        transaction.set(photoRef, { ...photo, ownerId: req.user.uid });
+      } else if (removePhoto) {
+        changes.photoVersion = null;
+        transaction.delete(photoRef);
+      }
       transaction.update(ref, changes);
       const updated = toJson(current);
       for (const field in changes) updated[field] = changes[field];
+      updated.photoUrl = photoUrl(req.params.id, "photoVersion" in changes ? changes.photoVersion : current.data().photoVersion);
       return { status: 200, listing: updated };
     });
 
@@ -290,6 +365,7 @@ router.patch("/:id", requireLogin, async (req, res) => {
     if (result.error) {
       return res.status(result.status).json({ error: result.error }); // 400, 403, 404 or 409
     }
+    await tellPages([req.user.uid], true); // open pages update by themselves (see live.js)
     res.status(200).json(result.listing); // 200 OK, with the updated listing
   } catch (error) {
     console.error(error);
@@ -322,8 +398,9 @@ router.delete("/:id", requireLogin, async (req, res) => {
         };
       }
 
-      // 3. Use the database: delete it. Old orders keep their own copy of the crop and price.
+      // 3. Use the database: delete it, and its photo. Old orders keep their own copy of the crop and price.
       transaction.delete(ref);
+      transaction.delete(adminDb.collection("listingPhotos").doc(req.params.id));
       return { status: 200 };
     });
 
@@ -331,6 +408,7 @@ router.delete("/:id", requireLogin, async (req, res) => {
     if (result.error) {
       return res.status(result.status).json({ error: result.error }); // 403, 404 or 409
     }
+    await tellPages([req.user.uid], true); // open pages update by themselves (see live.js)
     res.status(200).json({ message: "Listing deleted." }); // 200 OK
   } catch (error) {
     console.error(error);

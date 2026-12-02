@@ -2,6 +2,9 @@
 // Create (Post a crop), Read (the list), Update (Edit, or Mark as sold) and Delete.
 // Delete first asks "Are you sure?" in a ConfirmDialog. After every action a pop-up message (toast)
 // says what happened, and "Mark as sold" has an Undo button in case it was a wrong click.
+// Dec 2: a SOLD listing has a "Restock" button: the farmer enters the kilos they have now and the
+// listing goes back on the Marketplace. The page also updates by itself (real-time) when a buyer
+// orders, or when the farmer changes a listing in another tab (listenForChanges, liveService.js).
 import { useEffect, useState } from "react";
 import {
   getMyListings,
@@ -12,11 +15,12 @@ import {
 } from "../services/listingsService";
 import { getCropPhotos } from "../services/wikipediaService";
 import { Link } from "react-router-dom";
-import { formatPeso, cropLink } from "../constants";
+import { formatPeso, cropLink, hasOwnTitle } from "../constants";
 import ListingForm from "../components/ListingForm";
 import Loading from "../components/Loading";
 import ErrorMessage from "../components/ErrorMessage";
 import ConfirmDialog from "../components/ConfirmDialog";
+import { listenForChanges } from "../services/liveService";
 
 // Available listings first, then the newest first.
 // The server sends the time as text like "2026-11-15T12:30:00.000Z", and Date.parse makes it a number.
@@ -34,12 +38,13 @@ function formatDay(text) {
   return new Date(year, month - 1, day).toLocaleDateString("en-PH", { month: "short", day: "numeric" });
 }
 
-// notify is a prop from App.js: it shows the pop-up message (Toast.js)
-function MyListings({ notify }) {
+// user and notify are props from App.js. notify shows the pop-up message (Toast.js).
+function MyListings({ user, notify }) {
   const [listings, setListings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [formMode, setFormMode] = useState(null); // null (no form), "add", or the listing being edited
+  const [restocking, setRestocking] = useState(false); // true = the form is in Restock mode
   const [busyId, setBusyId] = useState(null); // the listing that is being changed right now
   const [toDelete, setToDelete] = useState(null); // the listing in the "Delete?" box, or null
   const [photos, setPhotos] = useState({}); // like { Tomato: "https://upload.wikimedia.org/..." }
@@ -50,8 +55,9 @@ function MyListings({ notify }) {
   }, []);
 
   // READ: GET /api/listings/mine. A plain async function with try / catch / finally.
-  async function loadListings() {
-    setLoading(true);
+  // quiet = true for the real-time reloads: the list stays on screen (no "Loading..." flash).
+  async function loadListings(quiet = false) {
+    if (!quiet) setLoading(true);
     setError("");
     try {
       const data = await getMyListings(); // 200 OK: my listings
@@ -81,7 +87,27 @@ function MyListings({ notify }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  function openForm(mode) {
+  // REAL-TIME: listen to MY signal ("user_" + my uid). It changes when a buyer orders one of my
+  // crops, or when I change a listing in another tab. Then we load the list again, quietly.
+  // The "return" stops listening when the page closes, so there is only ever ONE listener.
+  useEffect(() => {
+    const stopListening = listenForChanges("user_" + user.uid, () => loadListings(true));
+    return stopListening;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user.uid]);
+
+  // mode: "add" for a new listing, or the listing to edit. restock = true for "Restock".
+  function openForm(mode, restock = false) {
+    if (mode !== "add" && mode !== null) {
+      mode = {
+        ...mode,
+        // Listings posted before Dec 2 have no title: start with the crop name, the farmer can change it
+        title: mode.title || mode.crop,
+        // Restock starts with an EMPTY kilos box, so the farmer types the kilos they have now
+        quantityKg: restock ? "" : mode.quantityKg,
+      };
+    }
+    setRestocking(restock);
     setFormMode(mode);
   }
 
@@ -91,6 +117,9 @@ function MyListings({ notify }) {
       if (formMode === "add") {
         await addListing(form); // CREATE: POST /api/listings
         notify(`Your ${form.crop} listing is posted. Buyers can see it in the Marketplace now.`);
+      } else if (restocking) {
+        await updateListing(formMode.id, form); // UPDATE: PATCH with the new kilos and status "available"
+        notify(`Your ${form.crop} listing is back on the Marketplace with ${form.quantityKg} kg.`);
       } else {
         await updateListing(formMode.id, form); // UPDATE: PATCH /api/listings/:id
         notify(`Your ${form.crop} listing is updated.`);
@@ -129,7 +158,14 @@ function MyListings({ notify }) {
       markSold, // UPDATE: PATCH
       `Your ${listing.crop} listing is marked as sold.`,
       "Undo",
-      () => runAction(listing, (id) => updateListing(id, { status: "available" }), `Your ${listing.crop} listing is available again.`)
+      // Undo sends the same kilos back with the status, because the server only puts a sold
+      // listing back on sale together with its stock (see "RESTOCK" in server/listings.js)
+      () =>
+        runAction(
+          listing,
+          (id) => updateListing(id, { status: "available", quantityKg: listing.quantityKg }),
+          `Your ${listing.crop} listing is available again.`
+        )
     );
   }
 
@@ -156,9 +192,10 @@ function MyListings({ notify }) {
 
       {formMode !== null && (
         <ListingForm
-          key={formMode === "add" ? "add" : formMode.id}
+          key={formMode === "add" ? "add" : formMode.id + (restocking ? "-restock" : "")}
           initialValues={formMode === "add" ? undefined : formMode}
-          saveText={formMode === "add" ? "Post listing" : "Save changes"}
+          saveText={formMode === "add" ? "Post listing" : restocking ? "Put back on sale" : "Save changes"}
+          restock={restocking}
           // Locked = buyers have waiting or accepted orders on it, so crop, price and town can't change
           locked={formMode !== "add" && formMode.pendingOrders + formMode.acceptedOrders > 0}
           onSave={handleSave}
@@ -191,18 +228,25 @@ function MyListings({ notify }) {
             return (
               <li key={listing.id} className={sold ? "manage-row sold" : "manage-row"}>
                 <div className="manage-item">
-                  {photos[listing.crop] ? (
-                    <img className="manage-thumb" src={photos[listing.crop]} alt="" />
+                  {/* The farmer's own photo first, else the crop's Wikipedia photo, else a letter */}
+                  {listing.photoUrl || photos[listing.crop] ? (
+                    <img className="manage-thumb" src={listing.photoUrl || photos[listing.crop]} alt="" />
                   ) : (
                     <span className="manage-thumb" aria-hidden="true">
                       {listing.crop[0]}
                     </span>
                   )}
-                  <div>
+                  <div className="manage-name">
+                    {/* The title (or the crop, for listings from before titles), then the crop */}
                     <h3>
-                      <Link to={cropLink(listing.crop)}>{listing.crop}</Link>
+                      {hasOwnTitle(listing) ? listing.title : <Link to={cropLink(listing.crop)}>{listing.crop}</Link>}
                       {listing.demo && <span className="demo-badge">Demo</span>}
                     </h3>
+                    {hasOwnTitle(listing) && (
+                      <Link to={cropLink(listing.crop)} className="manage-crop">
+                        {listing.crop}
+                      </Link>
+                    )}
                     {/* The status in words, so it doesn't rely on color alone */}
                     <span className={sold ? "status status-sold" : "status status-available"}>
                       {sold && listing.quantityKg === 0 ? "Sold out" : sold ? "Sold" : "Available"}
@@ -234,9 +278,14 @@ function MyListings({ notify }) {
                   <button type="button" className="btn btn-secondary btn-small" disabled={busy} onClick={() => openForm(listing)}>
                     Edit
                   </button>
-                  {listing.status === "available" && (
+                  {listing.status === "available" ? (
                     <button type="button" className="btn btn-secondary btn-small" disabled={busy} onClick={() => handleMarkSold(listing)}>
                       Mark as sold
+                    </button>
+                  ) : (
+                    // A sold listing can go back on sale: the farmer enters the kilos they have now
+                    <button type="button" className="btn btn-primary btn-small" disabled={busy} onClick={() => openForm(listing, true)}>
+                      Restock
                     </button>
                   )}
                   {/* The server also says no (409), but we turn the button off so the farmer sees why first */}

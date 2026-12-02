@@ -3,10 +3,12 @@
 // because a farmer manages them like a list, while a buyer browses them like a shop.)
 // "children" are extra things under the card, like the Add to cart box.
 // "photo" is the crop's Wikipedia photo (the same one Crop Details shows). The page loads it
-// and passes it in. If there is none, the card shows the crop's first letter.
+// and passes it in. Since Dec 2 a farmer can add their OWN photo (listing.photoUrl), which is
+// shown first. With neither, the card shows the crop's first letter.
+// The heading is the farmer's listing title (Dec 2); the crop name stays under it as a link.
 // "showFarmer" = false hides the farmer's name and contact number.
 import { Link } from "react-router-dom";
-import { formatPeso, cropLink } from "../constants";
+import { formatPeso, cropLink, hasOwnTitle } from "../constants";
 
 // "2026-11-18" -> "Nov 18, 2026"
 function formatDate(text) {
@@ -39,7 +41,9 @@ function ListingCard({ listing, photo, children, showFarmer = true }) {
     <article className={sold ? "listing-card sold" : "listing-card"}>
       {/* The crop photo from Wikipedia. The farmer never uploads a photo: we show the crop's own. */}
       <div className="listing-media">
-        {photo ? (
+        {listing.photoUrl ? (
+          <img className="listing-photo" src={listing.photoUrl} alt={`${listing.crop} from ${listing.ownerName}`} loading="lazy" />
+        ) : photo ? (
           <img className="listing-photo" src={photo} alt={`${listing.crop}, from Wikipedia`} loading="lazy" />
         ) : (
           <span className="listing-photo listing-photo-empty" aria-hidden="true">
@@ -54,12 +58,16 @@ function ListingCard({ listing, photo, children, showFarmer = true }) {
 
       <div className="listing-body">
         <div className="listing-title">
-          <h3>
-            <Link to={cropLink(listing.crop)}>{listing.crop}</Link>
-          </h3>
+          {/* The farmer's title, or the crop for listings posted before titles existed */}
+          <h3>{hasOwnTitle(listing) ? listing.title : <Link to={cropLink(listing.crop)}>{listing.crop}</Link>}</h3>
           {/* Test data made by server/demo/seed.js, so nobody takes it for a real farmer's listing */}
           {listing.demo && <span className="demo-badge">Demo</span>}
         </div>
+        {hasOwnTitle(listing) && (
+          <Link to={cropLink(listing.crop)} className="listing-crop">
+            {listing.crop}
+          </Link>
+        )}
 
         <p className="listing-price">
           ₱{formatPeso(listing.pricePerKg)} <span>/ kg</span>

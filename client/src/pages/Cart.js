@@ -105,8 +105,9 @@ function Cart({ cart, setCart, notify }) {
               return (
                 <li key={listing.id} className="cart-item">
                   <div className="cart-item-info">
-                    <strong>{listing.crop}</strong>
+                    <strong>{listing.title || listing.crop}</strong>
                     <span className="muted">
+                      {listing.title ? `${listing.crop} · ` : ""}
                       {listing.ownerName} · {listing.town}
                     </span>
                     <span className="muted small">₱{formatPeso(listing.pricePerKg)} per kg · {listing.quantityKg} kg available</span>

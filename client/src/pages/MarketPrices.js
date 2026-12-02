@@ -4,6 +4,9 @@
 // With about 100 crops, the cards are GROUPED by category (Fruit vegetables, ... Fruits), and the
 // category buttons at the top show only one group. A crop whose newest PSA price is from an
 // earlier month than the others says "older price", so nobody reads it as this month's price.
+// Dec 2: the search filters AS YOU TYPE. We load every crop once, then keep only the ones whose
+// name (or category) contains what is typed: "p" -> Pechay, Papaya..., "pe" -> Pechay, Pepper...,
+// "pec" -> Pechay. No Search button and no extra call to the server for each letter.
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { getPrices } from "../services/pricesService";
@@ -20,7 +23,6 @@ function MarketPrices() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [search, setSearch] = useState(""); // what is typed in the box
-  const [searched, setSearched] = useState(""); // the search the cards are showing
   const [photos, setPhotos] = useState({}); // like { Tomato: "https://upload.wikimedia.org/..." }
   const [categories, setCategories] = useState([]); // the category names, in order
   const [category, setCategory] = useState(""); // the category button that is on ("" = all)
@@ -30,20 +32,17 @@ function MarketPrices() {
     document.title = "Market Prices · AgosUgnayan";
   }, []);
 
-  // Asks our server for the prices that match the search text.
+  // Asks our server for the prices of EVERY crop (the search happens in React, below).
   // A plain async function with try / catch / finally, like fetchDogs() in our class activity.
-  async function loadPrices(text) {
+  async function loadPrices() {
     setLoading(true);
     setError("");
     try {
-      const data = await getPrices(text); // GET /api/prices?search=text
+      const data = await getPrices(""); // GET /api/prices -> all crops
       setPrices(data.prices);
       setCategories(data.categories);
       setStale(data.stale);
-      setSearched(text);
-      setCategory(""); // a new search shows every category again
-      // The first time, also GET the photos from Wikipedia (all at the same time, see
-      // getCropPhotos). A later search doesn't load them again.
+      // Also GET the photos from Wikipedia (all at the same time, see getCropPhotos)
       if (Object.keys(photos).length === 0) {
         getCropPhotos(data.prices.map((p) => p.crop)).then((result) => setPhotos(result));
       }
@@ -57,23 +56,28 @@ function MarketPrices() {
 
   // When the page opens ([] = only once): load all prices. loadPrices() then gets the photos.
   useEffect(() => {
-    loadPrices("");
+    loadPrices();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function showAll() {
     setSearch("");
     setCategory("");
-    loadPrices("");
   }
 
-  // The cards we show: all crops, or only the chosen category. Then group them by category.
-  const shown = prices.filter((p) => category === "" || p.category === category);
+  // 1. The crops that match what is typed. includes() finds the letters anywhere in the name,
+  //    so "pe" finds "Pechay" and "Sweet pepper". An empty box matches every crop.
+  const searched = search.trim().toLowerCase();
+  const matched = prices.filter(
+    (p) => p.crop.toLowerCase().includes(searched) || p.category.toLowerCase().includes(searched)
+  );
+  // 2. Then only the chosen category, grouped by category for the page
+  const shown = matched.filter((p) => category === "" || p.category === category);
   const groups = groupByCategory(categories, shown);
 
-  // How many crops each category button has, like { Fruits: 47, Beans: 10 }
+  // How many matching crops each category button has, like { Fruits: 47, Beans: 10 }
   const countOf = {};
-  for (const p of prices) countOf[p.category] = (countOf[p.category] || 0) + 1;
+  for (const p of matched) countOf[p.category] = (countOf[p.category] || 0) + 1;
 
   // The cheapest and the most expensive crop that is shown, for the summary boxes.
   // reduce() goes through the list once and keeps the lowest (or highest) one it has seen.
@@ -98,30 +102,29 @@ function MarketPrices() {
           label="Search a crop"
           value={search}
           onChange={setSearch}
-          onSubmit={() => loadPrices(search.trim())}
-          placeholder="e.g. tomato"
+          placeholder="Start typing, e.g. pe for pechay"
         />
       </div>
 
       {loading && <Loading text="Getting prices from PSA..." />}
 
-      {error && <ErrorMessage message={error} onRetry={() => loadPrices(search.trim())} />}
+      {error && <ErrorMessage message={error} onRetry={loadPrices} />}
 
-      {!loading && !error && prices.length === 0 && (
+      {!loading && !error && shown.length === 0 && (
         <div className="empty">
-          <p>No crops found for "{searched}". Try another name, like tomato or onion.</p>
+          <p>No crops match "{search.trim()}". Try fewer letters, or another name like tomato or onion.</p>
           <button type="button" className="btn btn-secondary" onClick={showAll}>
             Show all crops
           </button>
         </div>
       )}
 
-      {!loading && !error && prices.length > 0 && (
+      {!loading && !error && shown.length > 0 && (
         <>
           {/* Category buttons: show all crops, or one group. aria-pressed tells screen readers which is on. */}
           <div className="category-chips" role="group" aria-label="Show a category">
             <button type="button" className="chip" aria-pressed={category === ""} onClick={() => setCategory("")}>
-              All <span>{prices.length}</span>
+              All <span>{matched.length}</span>
             </button>
             {categories
               .filter((name) => countOf[name])
@@ -153,7 +156,7 @@ function MarketPrices() {
               <strong>{shown.length}</strong>
               <small>
                 {category || "all categories"}
-                {searched ? ` · matching "${searched}"` : ""}
+                {searched ? ` · matching "${search.trim()}"` : ""}
               </small>
             </div>
           </div>
@@ -168,7 +171,7 @@ function MarketPrices() {
           {/* When a search is on: how many crops matched, and a way back to all crops */}
           {searched && (
             <p className="result-note small">
-              Showing {prices.length} result{prices.length === 1 ? "" : "s"} for "{searched}".{" "}
+              Showing {matched.length} crop{matched.length === 1 ? "" : "s"} matching "{search.trim()}".{" "}
               <button type="button" className="link-button" onClick={showAll}>
                 Show all crops
               </button>

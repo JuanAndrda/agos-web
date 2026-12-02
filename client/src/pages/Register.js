@@ -25,8 +25,9 @@ function Register({ user, refreshUser }) {
     document.title = "Create an account · AgosUgnayan";
   }, []);
 
-  // Logged in and done saving? Go to the prices.
-  if (user && !saving && !error) return <Navigate to="/prices" replace />;
+  // Logged in and done saving? Go to the Home page (Dec 2): a new account has no listings or
+  // orders yet, so Home explains what AgosUgnayan does and shows the buttons to start.
+  if (user && !saving && !error) return <Navigate to="/" replace />;
 
   // Returns an object with one message per wrong field (empty when everything is fine).
   // Same idea as checkForm() in ListingForm.js, so both forms behave the same way.

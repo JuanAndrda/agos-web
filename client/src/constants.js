@@ -27,3 +27,10 @@ export function formatPeso(amount) {
 export function cropLink(cropName) {
   return "/crops/" + encodeURIComponent(cropName);
 }
+
+// Dec 2: true when the farmer gave a listing its own title (not empty, and not just the crop
+// name). Then the title is the heading and the crop name is shown under it. Listings posted
+// before titles existed show the crop name as the heading instead.
+export function hasOwnTitle(listing) {
+  return Boolean(listing.title) && listing.title.toLowerCase() !== listing.crop.toLowerCase();
+}

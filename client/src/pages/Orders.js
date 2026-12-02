@@ -25,6 +25,7 @@ import Loading from "../components/Loading";
 import ErrorMessage from "../components/ErrorMessage";
 import Pagination from "../components/Pagination";
 import ConfirmDialog from "../components/ConfirmDialog";
+import { listenForChanges } from "../services/liveService";
 
 // The words we show for each status
 const STATUS_TEXT = {
@@ -53,6 +54,8 @@ function OrderRow({ order, partyLabel, who, children }) {
       <div className="order-item">
         <span className="order-crop">
           {order.crop}
+          {/* The farmer's listing title, for orders sent after Dec 2 */}
+          {order.title && order.title !== order.crop && <span className="order-title"> · {order.title}</span>}
           {/* Test data (server/demo/seed.js), not a real order */}
           {order.demo && <span className="demo-badge">Demo</span>}
         </span>
@@ -146,6 +149,15 @@ function Orders({ user, notify }) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, limit, status, showHidden, reloadCount]);
+
+  // REAL-TIME (Dec 2): listen to MY signal ("user_" + my uid). It changes when the other person
+  // changes one of my orders (a buyer orders or cancels, a farmer accepts...), or when I change
+  // one in another tab. Then we load this page of orders again. "return" stops listening when
+  // the page closes, so there is only ever ONE listener.
+  useEffect(() => {
+    const stopListening = listenForChanges("user_" + user.uid, () => setReloadCount((n) => n + 1));
+    return stopListening;
+  }, [user.uid]);
 
   function changeStatusFilter(value) {
     setStatus(value);
