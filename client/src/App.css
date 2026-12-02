@@ -2370,3 +2370,7 @@ select:disabled {
     animation: none;
   }
 }
+/* "Hide" sits on the right of its row, away from Accept and Decline */
+.order-actions .btn-ghost {
+  margin-left: auto;
+}
