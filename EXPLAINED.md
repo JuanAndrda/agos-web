@@ -779,3 +779,28 @@ New listings must use the new names: posting "Banana (Saba)" now gives **400 Bad
 
 **Tested:** 27 API checks (71 unique names, no brackets, the 26 are gone, every kept crop has the same category as before and its PSA price and month match PSA, old names still work, the lock, orders) and 32 browser checks at 390 px and 1366 px (picker, search, Market Prices, Marketplace, Crop Details).
 
+
+## 20. UI/UX polish: logo, confirm boxes, pop-up messages, hidden orders (Dec 2)
+
+Goal: make the site look and feel like a finished product, and follow Nielsen's 10 usability heuristics on every page. Nothing that worked before was removed.
+
+| What | File | Heuristic |
+| --- | --- | --- |
+| Real logo (from the AgosUgnayan app) in the top bar, footer, login panel, browser tab | `client/public/icons/`, `Logo.js`, `index.html`, `manifest.json` | Consistency |
+| New footer (brand, links, data sources); the "class project" line is gone | `Footer.js` | Minimalist design |
+| "Are you sure?" box before log out, delete listing, accept / decline / cancel / complete an order, clear cart, discard a half-filled listing form | `ConfirmDialog.js` | Error prevention |
+| Pop-up message after each action; Undo on Mark as sold, Remove from cart and Hide order | `Toast.js`, `notify()` in `App.js` | Visibility of system status, user control |
+| Eye button to show or hide the password | `PasswordInput.js` (Login, Register) | Error prevention |
+| Hide finished orders (one, or all with "Clear finished orders"), show them again | `Orders.js`, `server/orders.js` | User control and freedom |
+| "How do orders work?" help box | `Orders.js` | Help and documentation |
+| "Skip to content" link, hover states, softer shadows | `MainLayout.js`, `App.css` | Accessibility, consistency |
+
+**Orders are never deleted.** Hiding sets `hiddenByBuyer` or `hiddenByFarmer` on the order, so it only leaves the list of the person who hid it. Only finished orders (declined, cancelled, completed) can be hidden; a pending or accepted one gets **409 Conflict**. New endpoints:
+
+```
+PATCH /api/orders/:id/hidden   { "hidden": true }  hide one (false = show it again)
+POST  /api/orders/hide-finished                    hide all my finished orders
+GET   /api/orders/mine?hidden=true                 the orders I hid (also /received)
+```
+
+**ConfirmDialog** uses the browser's `<dialog>` element: `showModal()` darkens the page, keeps Tab inside the box and closes on Esc. Cancel gets the focus first, so Enter never deletes by accident.
