@@ -1,4 +1,4 @@
-// orders.js: our orders API, 4 endpoints. A buyer puts crops in the cart and sends an
+// orders.js: our orders API, 6 endpoints. A buyer puts crops in the cart and sends an
 // "order request". There is no payment in our app: the farmer accepts or declines the request,
 // and they agree on payment and pickup by phone.
 //
@@ -148,6 +148,17 @@ router.post("/", requireLogin, requireBuyer, async (req, res) => {
 });
 
 const STATUSES = ["pending", "accepted", "declined", "cancelled", "completed"];
+// "Finished" orders can't change anymore, so the buyer or the farmer may hide them from their list
+const FINISHED = ["declined", "cancelled", "completed"];
+
+// Hiding is per person: the buyer and the farmer each have their own field, so when the buyer
+// hides an order, the farmer still sees it (and the other way around). Nothing is ever deleted:
+// orders are the permanent record of a sale.
+//   "buyerId"  -> "hiddenByBuyer"
+//   "farmerId" -> "hiddenByFarmer"
+function hiddenFieldFor(field) {
+  return field === "buyerId" ? "hiddenByBuyer" : "hiddenByFarmer";
+}
 
 // Shared by the two GET endpoints below: checks ?page, ?limit and ?status, filters by status,
 // sorts newest first, and answers with ONE page of orders.
@@ -163,10 +174,19 @@ async function sendOrderPage(req, res, field, errorText) {
     return res.status(400).json({ error: `status must be one of ${STATUSES.join(", ")}.` }); // 400
   }
 
+  // ?hidden=true shows the orders this person HID from their list (see PATCH /:id/hidden below).
+  // Without it, we show only the orders they did NOT hide.
+  const showHidden = req.query.hidden === "true";
+  const hiddenField = hiddenFieldFor(field);
+
   try {
     // 2. Use the database: this person's orders
     const snapshot = await adminDb.collection("orders").where(field, "==", req.user.uid).get();
-    const all = newestFirst(snapshot.docs.map(toJson));
+    const everything = newestFirst(snapshot.docs.map(toJson));
+    // Split them: hidden ones (order[hiddenField] is true) and the ones on their list
+    const hiddenOrders = everything.filter((o) => o[hiddenField] === true);
+    const visibleOrders = everything.filter((o) => o[hiddenField] !== true);
+    const all = showHidden ? hiddenOrders : visibleOrders;
 
     // 3. How many orders have each status, for the filter buttons: { pending: 3, accepted: 1, ... }
     const counts = {};
@@ -183,6 +203,8 @@ async function sendOrderPage(req, res, field, errorText) {
       totalPages: result.totalPages,
       totalAll: all.length, // all of this person's orders, without the status filter
       counts: counts,
+      hiddenCount: hiddenOrders.length, // how many orders they hid, for the "Show hidden" button
+      finishedCount: visibleOrders.filter((o) => FINISHED.includes(o.status)).length, // for "Clear finished"
     });
   } catch (error) {
     console.error(error);
@@ -199,6 +221,64 @@ router.get("/mine", requireLogin, requireBuyer, (req, res) =>
 router.get("/received", requireLogin, requireFarmer, (req, res) =>
   sendOrderPage(req, res, "farmerId", "We couldn't load the orders. Please try again.")
 );
+
+// ---- POST /api/orders/hide-finished: "Clear finished orders" ----
+// Hides EVERY finished order (declined, cancelled, completed) from this person's list at once.
+// Like PATCH /:id/hidden, it only sets a field: the orders stay in the database.
+router.post("/hide-finished", requireLogin, async (req, res) => {
+  const field = req.user.role === "farmer" ? "farmerId" : "buyerId";
+  const hiddenField = hiddenFieldFor(field);
+  try {
+    const snapshot = await adminDb.collection("orders").where(field, "==", req.user.uid).get();
+    // A "batch" saves many changes together, in one trip to the database
+    const batch = adminDb.batch();
+    let hidden = 0;
+    for (const doc of snapshot.docs) {
+      const data = doc.data();
+      if (FINISHED.includes(data.status) && data[hiddenField] !== true) {
+        batch.update(doc.ref, { [hiddenField]: true });
+        hidden++;
+      }
+    }
+    if (hidden > 0) await batch.commit();
+    res.status(200).json({ hidden: hidden }); // 200 OK, like { hidden: 4 }
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "We couldn't clear your finished orders. Please try again." }); // 500
+  }
+});
+
+// ---- PATCH /api/orders/:id/hidden: hide one finished order from MY list, or show it again ----
+// React sends { hidden: true } or { hidden: false }. Only for finished orders, so nobody hides
+// an order that still needs an answer.
+router.patch("/:id/hidden", requireLogin, async (req, res) => {
+  const hidden = req.body && req.body.hidden;
+  if (typeof hidden !== "boolean") {
+    return res.status(400).json({ error: "hidden must be true or false." }); // 400
+  }
+  try {
+    const orderRef = adminDb.collection("orders").doc(req.params.id);
+    const order = await orderRef.get();
+    if (!order.exists) {
+      return res.status(404).json({ error: "This order doesn't exist anymore." }); // 404
+    }
+    const data = order.data();
+    // Who is asking decides which field changes: the buyer's or the farmer's
+    let hiddenField = "";
+    if (data.buyerId === req.user.uid) hiddenField = "hiddenByBuyer";
+    else if (data.farmerId === req.user.uid) hiddenField = "hiddenByFarmer";
+    else return res.status(403).json({ error: "This isn't your order." }); // 403
+    if (hidden && !FINISHED.includes(data.status)) {
+      // 409 Conflict: a pending or accepted order still needs attention
+      return res.status(409).json({ error: `Only finished orders can be hidden. This one is ${data.status}.` });
+    }
+    await orderRef.update({ [hiddenField]: hidden });
+    res.status(200).json({ id: order.id, hidden: hidden }); // 200 OK
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "We couldn't change the order. Please try again." }); // 500
+  }
+});
 
 // ---- PATCH /api/orders/:id: change an order's status ----
 // React sends { status: "..." }. The allowed changes (like steps in a story):

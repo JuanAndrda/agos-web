@@ -53,7 +53,7 @@ function Marketplace({ user, cart, setCart }) {
 
   // The name in the browser tab
   useEffect(() => {
-    document.title = "Marketplace · AgosUgnayan Web";
+    document.title = "Marketplace · AgosUgnayan";
   }, []);
 
   // GET Wikipedia for the photo of each crop on this page (once per crop, not once per card)

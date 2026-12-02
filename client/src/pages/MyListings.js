@@ -1,5 +1,7 @@
 // MyListings.js: a farmer's own listings, with all four CRUD actions:
 // Create (Post a crop), Read (the list), Update (Edit, or Mark as sold) and Delete.
+// Delete first asks "Are you sure?" in a ConfirmDialog. After every action a pop-up message (toast)
+// says what happened, and "Mark as sold" has an Undo button in case it was a wrong click.
 import { useEffect, useState } from "react";
 import {
   getMyListings,
@@ -13,6 +15,7 @@ import ListingCard from "../components/ListingCard";
 import ListingForm from "../components/ListingForm";
 import Loading from "../components/Loading";
 import ErrorMessage from "../components/ErrorMessage";
+import ConfirmDialog from "../components/ConfirmDialog";
 
 // Available listings first, then the newest first.
 // The server sends the time as text like "2026-11-15T12:30:00.000Z", and Date.parse makes it a number.
@@ -24,19 +27,19 @@ function sortListings(list) {
   });
 }
 
-function MyListings() {
+// notify is a prop from App.js: it shows the pop-up message (Toast.js)
+function MyListings({ notify }) {
   const [listings, setListings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [formMode, setFormMode] = useState(null); // null (no form), "add", or the listing being edited
-  const [message, setMessage] = useState(""); // success message, like "Listing deleted."
-  const [actionError, setActionError] = useState("");
   const [busyId, setBusyId] = useState(null); // the listing that is being changed right now
+  const [toDelete, setToDelete] = useState(null); // the listing in the "Delete?" box, or null
   const [photos, setPhotos] = useState({}); // like { Tomato: "https://upload.wikimedia.org/..." }
 
   // The name in the browser tab
   useEffect(() => {
-    document.title = "My Listings · AgosUgnayan Web";
+    document.title = "My Listings · AgosUgnayan";
   }, []);
 
   // READ: GET /api/listings/mine. A plain async function with try / catch / finally.
@@ -73,8 +76,6 @@ function MyListings() {
 
   function openForm(mode) {
     setFormMode(mode);
-    setMessage("");
-    setActionError("");
   }
 
   // Called by ListingForm after its checks pass. If this throws, the form shows the error.
@@ -82,10 +83,10 @@ function MyListings() {
     try {
       if (formMode === "add") {
         await addListing(form); // CREATE: POST /api/listings
-        setMessage(`Your ${form.crop} listing is posted. Buyers can see it in the Marketplace now.`);
+        notify(`Your ${form.crop} listing is posted. Buyers can see it in the Marketplace now.`);
       } else {
         await updateListing(formMode.id, form); // UPDATE: PATCH /api/listings/:id
-        setMessage(`Your ${form.crop} listing is updated.`);
+        notify(`Your ${form.crop} listing is updated.`);
       }
     } catch (err) {
       console.error(err);
@@ -95,31 +96,41 @@ function MyListings() {
     loadListings();
   }
 
-  // Runs one action (mark sold or delete) on one listing, with a success or error message
-  async function runAction(listing, action, successText) {
+  // Runs one action (mark sold or delete) on one listing. Gives back true when it worked.
+  // The result shows as a pop-up message: green when it worked, red with the reason when it didn't.
+  async function runAction(listing, action, successText, actionText, onAction) {
     setBusyId(listing.id);
-    setMessage("");
-    setActionError("");
     try {
       await action(listing.id);
-      setMessage(successText);
+      notify(successText, "success", actionText, onAction);
       await loadListings();
+      return true;
     } catch (err) {
       console.error(err);
-      setActionError(err.message);
+      notify(err.message, "error");
+      return false;
     } finally {
       setBusyId(null);
     }
   }
 
+  // Mark as sold is easy to undo, so we don't ask first. The message has an Undo button instead,
+  // which puts the status back to "available" (UPDATE: PATCH /api/listings/:id).
   function handleMarkSold(listing) {
-    runAction(listing, markSold, `Your ${listing.crop} listing is marked as sold. You can change it back with Edit.`); // UPDATE: PATCH
+    runAction(
+      listing,
+      markSold, // UPDATE: PATCH
+      `Your ${listing.crop} listing is marked as sold.`,
+      "Undo",
+      () => runAction(listing, (id) => updateListing(id, { status: "available" }), `Your ${listing.crop} listing is available again.`)
+    );
   }
 
-  function handleDelete(listing) {
-    // Ask first, because deleting can't be undone
-    const ok = window.confirm(`Delete your ${listing.crop} listing? This can't be undone.`);
-    if (ok) runAction(listing, deleteListing, `Your ${listing.crop} listing is deleted.`); // DELETE: DELETE /api/listings/:id
+  // Runs when the farmer presses "Delete" INSIDE the "Delete?" box. Deleting can't be undone.
+  async function confirmDelete() {
+    const listing = toDelete;
+    await runAction(listing, deleteListing, `Your ${listing.crop} listing is deleted.`); // DELETE: DELETE /api/listings/:id
+    setToDelete(null);
   }
 
   return (
@@ -135,13 +146,6 @@ function MyListings() {
           </button>
         )}
       </div>
-
-      {message && (
-        <p className="success-box" role="status">
-          {message}
-        </p>
-      )}
-      {actionError && <ErrorMessage message={actionError} />}
 
       {formMode !== null && (
         <ListingForm
@@ -196,7 +200,7 @@ function MyListings() {
                   className="btn btn-danger"
                   disabled={busy || openOrders > 0}
                   title={openOrders > 0 ? "This listing has open orders, so it can't be deleted yet." : undefined}
-                  onClick={() => handleDelete(listing)}
+                  onClick={() => setToDelete(listing)}
                 >
                   Delete
                 </button>
@@ -205,6 +209,23 @@ function MyListings() {
           })}
         </div>
       )}
+
+      {/* The "Are you sure?" box for Delete. It only opens when toDelete is a listing. */}
+      <ConfirmDialog
+        open={toDelete !== null}
+        title={toDelete ? `Delete your ${toDelete.crop} listing?` : ""}
+        message={
+          <p>
+            Buyers won't see it in the Marketplace anymore, and <strong>this can't be undone</strong>. If you only
+            ran out of stock, use <strong>Mark as sold</strong> instead, so you can sell it again later.
+          </p>
+        }
+        confirmText="Delete listing"
+        danger
+        busy={toDelete !== null && busyId === toDelete.id}
+        onConfirm={confirmDelete}
+        onCancel={() => setToDelete(null)}
+      />
     </section>
   );
 }

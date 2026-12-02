@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Link, Navigate, useLocation } from "react-router-dom";
 import AuthPanel from "../components/AuthPanel";
+import PasswordInput from "../components/PasswordInput";
 import { login, friendlyAuthError } from "../services/authService";
 
 // user is a prop from App.js: null when nobody is logged in
@@ -18,7 +19,7 @@ function Login({ user }) {
 
   // The name in the browser tab
   useEffect(() => {
-    document.title = "Log in · AgosUgnayan Web";
+    document.title = "Log in · AgosUgnayan";
   }, []);
 
   // Already logged in? Go to the page you wanted, or the prices. (This also runs right after a successful login.)
@@ -51,7 +52,7 @@ function Login({ user }) {
       <AuthPanel />
       <section className="auth-card">
         <h1>Log in</h1>
-        <p className="muted">See Iloilo crop prices and the marketplace.</p>
+        <p className="muted">Welcome back! Log in to see Iloilo crop prices and the marketplace.</p>
 
         {error && (
           <p className="form-error" role="alert">
@@ -72,9 +73,9 @@ function Login({ user }) {
           </div>
           <div className="field">
             <label htmlFor="password">Password</label>
-            <input
+            {/* PasswordInput = a password box with an eye button to show or hide what you typed */}
+            <PasswordInput
               id="password"
-              type="password"
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}

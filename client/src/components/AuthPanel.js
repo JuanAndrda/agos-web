@@ -6,7 +6,9 @@ function AuthPanel() {
   return (
     <aside className="auth-panel">
       <p className="auth-panel-brand">
-        <Logo />
+        <span className="auth-panel-logo">
+          <Logo size={36} />
+        </span>
         AgosUgnayan
       </p>
       <h2>Fair crop prices for Iloilo farmers and buyers.</h2>

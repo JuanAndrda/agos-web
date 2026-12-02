@@ -5,13 +5,26 @@
 // back on the listing (the server does it in server/orders.js).
 // Since Nov 20 the orders come ONE PAGE at a time from the server (GET /api/orders/...?page=2&limit=6),
 // with status buttons (All, Waiting, Accepted, ...) and the page buttons from Pagination.js.
+// Since Dec 2:
+// - Accept, Decline, Cancel and Mark as completed first ask "Are you sure?" (ConfirmDialog),
+//   because none of them can be undone.
+// - Orders are NEVER deleted (they are the record of a sale). Instead, a finished order
+//   (declined, cancelled or completed) can be HIDDEN from your own list, one at a time or all at
+//   once with "Clear finished orders". "Show hidden orders" lists them again, with "Unhide".
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { getMyOrders, getReceivedOrders, setOrderStatus } from "../services/ordersService";
+import {
+  getMyOrders,
+  getReceivedOrders,
+  setOrderStatus,
+  setOrderHidden,
+  hideFinishedOrders,
+} from "../services/ordersService";
 import { formatPeso } from "../constants";
 import Loading from "../components/Loading";
 import ErrorMessage from "../components/ErrorMessage";
 import Pagination from "../components/Pagination";
+import ConfirmDialog from "../components/ConfirmDialog";
 
 // The words we show for each status
 const STATUS_TEXT = {
@@ -21,6 +34,9 @@ const STATUS_TEXT = {
   cancelled: "Cancelled",
   completed: "Completed",
 };
+
+// Finished orders can't change anymore, so they are the only ones you can hide
+const FINISHED = ["declined", "cancelled", "completed"];
 
 // "2026-11-17T12:30:00.000Z" -> "Nov 17, 2026"
 function formatDay(text) {
@@ -50,8 +66,8 @@ function OrderRow({ order, who, children }) {
   );
 }
 
-// user is a prop from App.js
-function Orders({ user }) {
+// user and notify are props from App.js
+function Orders({ user, notify }) {
   const isFarmer = user.role === "farmer";
   const [orders, setOrders] = useState([]); // only the orders on THIS page
   // The page, the status filter, and the numbers the server sends back
@@ -62,6 +78,9 @@ function Orders({ user }) {
   const [totalPages, setTotalPages] = useState(1);
   const [totalAll, setTotalAll] = useState(0); // all my orders, any status
   const [counts, setCounts] = useState({}); // like { pending: 3, accepted: 1 }
+  const [showHidden, setShowHidden] = useState(false); // true = we are looking at the hidden orders
+  const [hiddenCount, setHiddenCount] = useState(0); // how many orders I hid
+  const [finishedCount, setFinishedCount] = useState(0); // finished orders still on my list
   // The page and page size of the orders ON SCREEN (from the server's answer), see Marketplace.js
   const [shownPage, setShownPage] = useState(1);
   const [shownLimit, setShownLimit] = useState(6);
@@ -69,12 +88,14 @@ function Orders({ user }) {
   const [loading, setLoading] = useState(true); // waiting for the server right now
   const [loadedOnce, setLoadedOnce] = useState(false); // the first page has arrived
   const [error, setError] = useState("");
-  const [message, setMessage] = useState("");
-  const [actionError, setActionError] = useState("");
   const [busyId, setBusyId] = useState(null); // the order that is being changed right now
+  // The "Are you sure?" box: null when closed. Else { title, message, confirmText, danger, run }
+  // where run is the function that does the action after the person confirms.
+  const [confirm, setConfirm] = useState(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
 
   useEffect(() => {
-    document.title = "Orders · AgosUgnayan Web";
+    document.title = "Orders · AgosUgnayan";
   }, []);
 
   // READ: GET one page of orders. It runs when the page opens, and again when the page, the
@@ -86,7 +107,7 @@ function Orders({ user }) {
       setLoading(true);
       setError("");
       try {
-        const options = { page: page, limit: limit, status: status };
+        const options = { page: page, limit: limit, status: status, hidden: showHidden ? "true" : "" };
         const data = isFarmer
           ? await getReceivedOrders(options) // READ: GET /api/orders/received?page=...
           : await getMyOrders(options); // READ: GET /api/orders/mine?page=...
@@ -96,6 +117,8 @@ function Orders({ user }) {
         setTotalPages(data.totalPages);
         setTotalAll(data.totalAll);
         setCounts(data.counts);
+        setHiddenCount(data.hiddenCount || 0);
+        setFinishedCount(data.finishedCount || 0);
         setShownPage(data.page);
         setShownLimit(data.limit);
         setLoadedOnce(true);
@@ -112,7 +135,7 @@ function Orders({ user }) {
       stale = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, limit, status, reloadCount]);
+  }, [page, limit, status, showHidden, reloadCount]);
 
   function changeStatusFilter(value) {
     setStatus(value);
@@ -124,26 +147,159 @@ function Orders({ user }) {
     document.getElementById("order-results").scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
+  // Switch between my list and the hidden orders. Both start on page 1 with "All" statuses.
+  function toggleHidden() {
+    setShowHidden(!showHidden);
+    setStatus("");
+    setPage(1);
+  }
+
   function changeLimit(n) {
     setLimit(n);
     setPage(1);
   }
 
-  // Accept, Decline or Cancel one order: UPDATE with PATCH /api/orders/:id
+  // Accept, Decline, Cancel or Complete one order: UPDATE with PATCH /api/orders/:id
   async function changeStatus(order, status, successText) {
     setBusyId(order.id);
-    setMessage("");
-    setActionError("");
     try {
       await setOrderStatus(order.id, status);
-      setMessage(successText);
-      setReloadCount(reloadCount + 1); // load this page again, so the change and the counts show
+      notify(successText);
+      setReloadCount((n) => n + 1); // load this page again, so the change and the counts show
     } catch (err) {
       console.error(err);
-      setActionError(err.message);
+      notify(err.message, "error"); // like "This order is already accepted, so it can't be cancelled."
     } finally {
       setBusyId(null);
     }
+  }
+
+  // Hide one finished order from my list, or show it again (PATCH /api/orders/:id/hidden).
+  // Hiding is easy to undo, so it doesn't ask first: the message has an Undo button instead.
+  async function changeHidden(order, hidden) {
+    setBusyId(order.id);
+    try {
+      await setOrderHidden(order.id, hidden);
+      setReloadCount((n) => n + 1);
+      if (hidden) {
+        notify(`The ${order.crop} order is hidden from your list.`, "success", "Undo", () => changeHidden(order, false));
+      } else {
+        notify(`The ${order.crop} order is back on your list.`);
+      }
+    } catch (err) {
+      console.error(err);
+      notify(err.message, "error");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  // "Clear finished orders": hides every declined, cancelled and completed order at once
+  async function clearFinished() {
+    try {
+      const result = await hideFinishedOrders(); // POST /api/orders/hide-finished
+      notify(`${result.hidden} finished order${result.hidden === 1 ? " is" : "s are"} hidden. Open "Show hidden orders" to see them again.`);
+      setStatus("");
+      setPage(1);
+      setReloadCount((n) => n + 1);
+    } catch (err) {
+      console.error(err);
+      notify(err.message, "error");
+    }
+  }
+
+  // Opens the "Are you sure?" box. "run" is the action to do if the person says yes.
+  function ask(title, message, confirmText, danger, run) {
+    setConfirm({ title: title, message: message, confirmText: confirmText, danger: danger, run: run });
+  }
+
+  // The person pressed the confirm button inside the box: do the action, then close the box
+  async function handleConfirm() {
+    setConfirmBusy(true);
+    await confirm.run();
+    setConfirmBusy(false);
+    setConfirm(null);
+  }
+
+  // The 4 actions that change an order's status. Each one asks first, because none can be undone.
+  function askAccept(order) {
+    ask(
+      `Accept ${order.buyerName}'s order?`,
+      <p>
+        {order.quantityKg} kg {order.crop} for <strong>₱{formatPeso(order.total)}</strong>. After you accept, the order
+        can't be declined or cancelled anymore, so contact the buyer to agree on pickup and payment.
+      </p>,
+      "Accept order",
+      false,
+      () => changeStatus(order, "accepted", `You accepted ${order.buyerName}'s order. Contact them to arrange pickup.`)
+    );
+  }
+
+  function askDecline(order) {
+    ask(
+      `Decline ${order.buyerName}'s order?`,
+      <p>
+        The {order.quantityKg} kg go back to your {order.crop} listing so other buyers can order them.{" "}
+        <strong>This can't be undone.</strong>
+      </p>,
+      "Decline order",
+      true,
+      () => changeStatus(order, "declined", `You declined the order. ${order.quantityKg} kg went back to your ${order.crop} listing.`)
+    );
+  }
+
+  function askComplete(order) {
+    ask(
+      "Mark this order as completed?",
+      <p>
+        Only do this after {order.buyerName} picked up the {order.crop} and paid. <strong>This can't be undone.</strong>
+      </p>,
+      "Mark as completed",
+      false,
+      () => changeStatus(order, "completed", `The ${order.crop} order is completed. Thank you!`)
+    );
+  }
+
+  function askCancel(order) {
+    ask(
+      `Cancel your ${order.crop} order?`,
+      <p>
+        {order.farmerName} won't get your request for {order.quantityKg} kg anymore. <strong>This can't be undone</strong>,
+        but you can order again from the Marketplace.
+      </p>,
+      "Cancel order",
+      true,
+      () => changeStatus(order, "cancelled", `Your ${order.crop} order is cancelled.`)
+    );
+  }
+
+  function askClearFinished() {
+    ask(
+      "Clear finished orders?",
+      <p>
+        Your {finishedCount} declined, cancelled and completed order{finishedCount === 1 ? "" : "s"} will be hidden
+        from this list. They are <strong>not deleted</strong>: you can see them again with "Show hidden orders".
+      </p>,
+      "Clear finished orders",
+      false,
+      clearFinished
+    );
+  }
+
+  // The "Hide" or "Unhide" button, only for finished orders
+  function hideButton(order) {
+    if (!FINISHED.includes(order.status)) return null;
+    return (
+      <button
+        type="button"
+        className="btn btn-ghost"
+        disabled={busyId === order.id}
+        onClick={() => changeHidden(order, !showHidden)}
+        aria-label={`${showHidden ? "Unhide" : "Hide"} the ${order.crop} order`}
+      >
+        {showHidden ? "Unhide" : "Hide"}
+      </button>
+    );
   }
 
   // The status buttons: All (12), Waiting (3), Accepted (2), ... The numbers come from the server.
@@ -185,134 +341,148 @@ function Orders({ user }) {
         </p>
       </div>
 
-      {message && (
-        <p className="success-box" role="status">
-          {message}
+      {/* Help: what each status means, in plain words (open it only if you need it) */}
+      <details className="help-panel">
+        <summary>How do orders work?</summary>
+        <ol>
+          <li>
+            <strong>Waiting for the farmer</strong>: the buyer sent a request.{" "}
+            {isFarmer ? "Accept or decline it." : "You can still cancel it."}
+          </li>
+          <li>
+            <strong>Accepted</strong>: the farmer agreed. You both arrange pickup and payment by phone. It can't be
+            cancelled anymore.
+          </li>
+          <li>
+            <strong>Completed</strong>: the buyer picked up and paid. The farmer marks this.
+          </li>
+          <li>
+            <strong>Declined</strong> or <strong>Cancelled</strong>: the order stopped, and the kilos went back to the
+            listing.
+          </li>
+        </ol>
+        <p className="muted small">
+          Orders are never deleted, because they are the record of a sale. You can hide finished orders to keep your
+          list short.
         </p>
-      )}
-      {actionError && <ErrorMessage message={actionError} />}
+      </details>
+
       <div id="order-results" />
       {/* "Loading" only for the first page; after that the old page stays (dimmed) until the new one comes */}
       {loading && !loadedOnce && <Loading text="Loading orders..." />}
       {error && <ErrorMessage message={error} onRetry={() => setReloadCount(reloadCount + 1)} />}
 
       {loadedOnce && !error && (
-        <>
-          {isFarmer && (
-            <div className="card orders-card">
-              <h2>Orders received</h2>
-              {statusButtons}
-              {orders.length === 0 ? (
-                <p className="muted">{totalAll === 0 ? "No one has ordered your crops yet." : "No orders with this status."}</p>
-              ) : (
-                <ul className={loading ? "order-list results-loading" : "order-list"} aria-busy={loading}>
-                  {orders.map((order) => (
-                    <OrderRow
-                      key={order.id}
-                      order={order}
-                      who={
-                        <>
-                          From <strong>{order.buyerName}</strong>{" "}
-                          {order.buyerEmail && <a href={`mailto:${order.buyerEmail}`}>{order.buyerEmail}</a>}
-                        </>
-                      }
-                    >
-                      {order.status === "pending" && (
-                        <>
-                          <button
-                            type="button"
-                            className="btn btn-primary"
-                            disabled={busyId === order.id}
-                            onClick={() =>
-                              changeStatus(
-                                order,
-                                "accepted",
-                                `You accepted ${order.buyerName}'s order. Contact them to arrange pickup.`,
-                              )
-                            }
-                          >
-                            Accept
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-danger"
-                            disabled={busyId === order.id}
-                            onClick={() =>
-                              changeStatus(
-                                order,
-                                "declined",
-                                `You declined the order. ${order.quantityKg} kg went back to your ${order.crop} listing.`,
-                              )
-                            }
-                          >
-                            Decline
-                          </button>
-                        </>
-                      )}
-                      {/* An accepted order can't be declined anymore. When the buyer has picked up and paid,
-                          the farmer marks it completed. That also unlocks the listing. */}
-                      {order.status === "accepted" && (
-                        <button
-                          type="button"
-                          className="btn btn-primary"
-                          disabled={busyId === order.id}
-                          onClick={() => changeStatus(order, "completed", `The ${order.crop} order is completed. Thank you!`)}
-                        >
-                          Mark as completed
-                        </button>
-                      )}
-                    </OrderRow>
-                  ))}
-                </ul>
+        <div className="card orders-card">
+          <div className="orders-head">
+            <h2>{showHidden ? "Hidden orders" : isFarmer ? "Orders received" : "My orders"}</h2>
+            {/* The tools for the list: clear finished orders, and switch to the hidden ones and back */}
+            <div className="orders-tools">
+              {!showHidden && finishedCount > 0 && (
+                <button type="button" className="btn btn-ghost" onClick={askClearFinished}>
+                  Clear finished orders ({finishedCount})
+                </button>
               )}
-              {totalAll > 0 && pagination}
+              {(showHidden || hiddenCount > 0) && (
+                <button type="button" className="btn btn-ghost" onClick={toggleHidden}>
+                  {showHidden ? "← Back to my orders" : `Show hidden orders (${hiddenCount})`}
+                </button>
+              )}
             </div>
+          </div>
+          {showHidden && (
+            <p className="muted small">These orders are hidden from your list. Press Unhide to bring one back.</p>
           )}
+          {statusButtons}
 
-          {!isFarmer && (
-            <div className="card orders-card">
-              <h2>My orders</h2>
-              {statusButtons}
-              {orders.length === 0 ? (
-                totalAll === 0 ? (
-                  <p className="muted">
-                    You haven't ordered anything yet. <Link to="/marketplace">Browse the Marketplace</Link>
-                  </p>
-                ) : (
-                  <p className="muted">No orders with this status.</p>
-                )
+          {orders.length === 0 ? (
+            <div className="empty empty-inline">
+              {showHidden ? (
+                <p>You have no hidden orders.</p>
+              ) : totalAll > 0 ? (
+                <p>No orders with this status.</p>
+              ) : isFarmer ? (
+                <p>No one has ordered your crops yet. Buyers find your crops in the Marketplace.</p>
               ) : (
-                <ul className={loading ? "order-list results-loading" : "order-list"} aria-busy={loading}>
-                  {orders.map((order) => (
-                    <OrderRow
-                      key={order.id}
-                      order={order}
-                      who={
-                        <>
-                          From <strong>{order.farmerName}</strong> in {order.town}{" "}
-                          {order.farmerContact && <a href={`tel:${order.farmerContact}`}>{order.farmerContact}</a>}
-                        </>
-                      }
-                    >
-                      {order.status === "pending" && (
-                        <button
-                          type="button"
-                          className="btn btn-danger"
-                          disabled={busyId === order.id}
-                          onClick={() => changeStatus(order, "cancelled", `Your ${order.crop} order is cancelled.`)}
-                        >
-                          Cancel order
-                        </button>
-                      )}
-                    </OrderRow>
-                  ))}
-                </ul>
+                <>
+                  <p>You haven't ordered anything yet.</p>
+                  <Link to="/marketplace" className="btn btn-primary">
+                    Browse the Marketplace
+                  </Link>
+                </>
               )}
-              {totalAll > 0 && pagination}
             </div>
+          ) : (
+            <ul className={loading ? "order-list results-loading" : "order-list"} aria-busy={loading}>
+              {orders.map((order) =>
+                isFarmer ? (
+                  <OrderRow
+                    key={order.id}
+                    order={order}
+                    who={
+                      <>
+                        From <strong>{order.buyerName}</strong>{" "}
+                        {order.buyerEmail && <a href={`mailto:${order.buyerEmail}`}>{order.buyerEmail}</a>}
+                      </>
+                    }
+                  >
+                    {order.status === "pending" && (
+                      <>
+                        <button type="button" className="btn btn-primary" disabled={busyId === order.id} onClick={() => askAccept(order)}>
+                          Accept
+                        </button>
+                        <button type="button" className="btn btn-danger" disabled={busyId === order.id} onClick={() => askDecline(order)}>
+                          Decline
+                        </button>
+                      </>
+                    )}
+                    {/* An accepted order can't be declined anymore. When the buyer has picked up and paid,
+                        the farmer marks it completed. That also unlocks the listing. */}
+                    {order.status === "accepted" && (
+                      <button type="button" className="btn btn-primary" disabled={busyId === order.id} onClick={() => askComplete(order)}>
+                        Mark as completed
+                      </button>
+                    )}
+                    {hideButton(order)}
+                  </OrderRow>
+                ) : (
+                  <OrderRow
+                    key={order.id}
+                    order={order}
+                    who={
+                      <>
+                        From <strong>{order.farmerName}</strong> in {order.town}{" "}
+                        {order.farmerContact && <a href={`tel:${order.farmerContact}`}>{order.farmerContact}</a>}
+                      </>
+                    }
+                  >
+                    {order.status === "pending" && (
+                      <button type="button" className="btn btn-danger" disabled={busyId === order.id} onClick={() => askCancel(order)}>
+                        Cancel order
+                      </button>
+                    )}
+                    {hideButton(order)}
+                  </OrderRow>
+                )
+              )}
+            </ul>
           )}
-        </>
+          {totalAll > 0 && pagination}
+        </div>
       )}
+
+      {/* One "Are you sure?" box for every order action. It opens when "confirm" is set by ask(). */}
+      <ConfirmDialog
+        open={confirm !== null}
+        title={confirm ? confirm.title : ""}
+        message={confirm ? confirm.message : ""}
+        confirmText={confirm ? confirm.confirmText : ""}
+        cancelText="Go back"
+        danger={confirm ? confirm.danger : false}
+        busy={confirmBusy}
+        onConfirm={handleConfirm}
+        onCancel={() => setConfirm(null)}
+      />
     </section>
   );
 }

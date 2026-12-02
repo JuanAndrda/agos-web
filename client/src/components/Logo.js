@@ -1,13 +1,9 @@
-// Logo.js: our small leaf logo, drawn with SVG (shapes written as code, so there is no image file
-// to load). "currentColor" means the leaf takes the text color around it, so the same logo works
-// on the white top bar and on the green panels.
-function Logo({ size = 28 }) {
-  return (
-    <svg className="logo" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
-      <path fill="currentColor" d="M5 19c0-8 5-13 15-14-1 10-6 15-14 15H5v-1z" />
-      <path fill="none" stroke="#fff" strokeWidth="1.6" strokeLinecap="round" d="M7 18c3-4 6-7 10-10" />
-    </svg>
-  );
+// Logo.js: our logo, the same picture as the AgosUgnayan app's icon (a basket with two leaves).
+// The image file is in client/public/icons/logo.png. Files in "public" are served as they are,
+// so "/icons/logo.png" works on every page. alt="" because the name "AgosUgnayan" is always
+// written next to it, so a screen reader doesn't need to read it twice.
+function Logo({ size = 32 }) {
+  return <img className="logo" src="/icons/logo.png" width={size} height={size} alt="" />;
 }
 
 export default Logo;

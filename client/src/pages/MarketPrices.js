@@ -27,7 +27,7 @@ function MarketPrices() {
 
   // The name in the browser tab
   useEffect(() => {
-    document.title = "Market Prices · AgosUgnayan Web";
+    document.title = "Market Prices · AgosUgnayan";
   }, []);
 
   // Asks our server for the prices that match the search text.

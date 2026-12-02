@@ -27,7 +27,7 @@ function Home({ user }) {
 
   // The name in the browser tab
   useEffect(() => {
-    document.title = "AgosUgnayan Web · Iloilo crop prices and marketplace";
+    document.title = "AgosUgnayan · Iloilo crop prices and marketplace";
   }, []);
 
   // Gets the prices from our server, then the photos from Wikipedia.

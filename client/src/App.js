@@ -1,6 +1,7 @@
 // App.js: the top of our app. It has two jobs:
-// 1. It remembers WHO is logged in (user) and WHAT is in the buyer's cart (cart) with useState,
-//    and passes them down to the pages as PROPS, like <Marketplace user={user} />.
+// 1. It remembers WHO is logged in (user), WHAT is in the buyer's cart (cart) and the pop-up
+//    message at the bottom of the screen (toast) with useState, and passes them down to the
+//    pages as PROPS, like <Marketplace user={user} />.
 //    The cart is also saved in the browser (localStorage), so a page reload doesn't empty it.
 // 2. The routes: it decides which page shows for each URL, like the React lesson.
 import { useEffect, useState } from "react";
@@ -42,6 +43,8 @@ function App() {
   // The buyer's cart. Each item: { listing: { id, crop, pricePerKg, ... }, quantityKg: 5 }
   // It lives here in React state, and a copy is saved in localStorage (see the useEffect below).
   const [cart, setCart] = useState([]);
+  // The pop-up message after an action (Toast.js), or null when there is none
+  const [toast, setToast] = useState(null);
 
   // Reads the person's name and role from Firestore and saves the user in state
   async function loadUser(firebaseUser) {
@@ -86,6 +89,13 @@ function App() {
     }
   }, [cart, user]);
 
+  // Pages call notify() to show a pop-up message, like notify("Listing deleted.").
+  // type is "success" (green, the default) or "error" (red).
+  // actionText and onAction add a button to the message, like an "Undo" button.
+  function notify(text, type = "success", actionText = "", onAction = null) {
+    setToast({ text: text, type: type, actionText: actionText, onAction: onAction });
+  }
+
   // Register uses this: the name and role are saved a moment AFTER Firebase logs the new
   // person in, so we read the profile again.
   function refreshUser() {
@@ -107,7 +117,7 @@ function App() {
 
   return (
     <BrowserRouter>
-      <MainLayout user={user} cart={cart}>
+      <MainLayout user={user} cart={cart} toast={toast} onCloseToast={() => setToast(null)} notify={notify}>
         <Routes>
           <Route path="/login" element={<Login user={user} />} />
           <Route path="/register" element={<Register user={user} refreshUser={refreshUser} />} />
@@ -142,7 +152,7 @@ function App() {
             path="/my-listings"
             element={
               <ProtectedRoute user={user} checkingLogin={checkingLogin} role="farmer">
-                <MyListings />
+                <MyListings notify={notify} />
               </ProtectedRoute>
             }
           />
@@ -150,7 +160,7 @@ function App() {
             path="/cart"
             element={
               <ProtectedRoute user={user} checkingLogin={checkingLogin} role="buyer">
-                <Cart cart={cart} setCart={setCart} />
+                <Cart cart={cart} setCart={setCart} notify={notify} />
               </ProtectedRoute>
             }
           />
@@ -158,7 +168,7 @@ function App() {
             path="/orders"
             element={
               <ProtectedRoute user={user} checkingLogin={checkingLogin}>
-                <Orders user={user} />
+                <Orders user={user} notify={notify} />
               </ProtectedRoute>
             }
           />

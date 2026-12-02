@@ -45,7 +45,7 @@ function CropDetails() {
 
   // The name in the browser tab
   useEffect(() => {
-    if (!cropLoading) document.title = `${cropName || "Crop not found"} · AgosUgnayan Web`;
+    if (!cropLoading) document.title = `${cropName || "Crop not found"} · AgosUgnayan`;
   }, [cropName, cropLoading]);
 
   // Wikipedia part

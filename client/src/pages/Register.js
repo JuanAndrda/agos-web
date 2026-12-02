@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Link, Navigate } from "react-router-dom";
 import AuthPanel from "../components/AuthPanel";
+import PasswordInput from "../components/PasswordInput";
 import { register, friendlyAuthError } from "../services/authService";
 
 // The fields in the order they appear on screen. Each one is also the id of its input
@@ -21,7 +22,7 @@ function Register({ user, refreshUser }) {
 
   // The name in the browser tab
   useEffect(() => {
-    document.title = "Create an account · AgosUgnayan Web";
+    document.title = "Create an account · AgosUgnayan";
   }, []);
 
   // Logged in and done saving? Go to the prices.
@@ -133,9 +134,9 @@ function Register({ user, refreshUser }) {
           </div>
           <div className="field">
             <label htmlFor="password">Password</label>
-            <input
+            {/* PasswordInput = a password box with an eye button to show or hide what you typed */}
+            <PasswordInput
               id="password"
-              type="password"
               autoComplete="new-password"
               aria-invalid={Boolean(errors.password)}
               aria-describedby={errors.password ? "password-error" : "password-help"}

@@ -34,6 +34,7 @@ function toQuery(options) {
 }
 
 // READ: GET /api/orders/mine?page=1&limit=6&status=pending -> ONE PAGE of the orders I sent (buyers only)
+// Add hidden: true to the options to get the orders I hid instead.
 // Success: 200 OK with { orders, page, limit, total, totalPages, totalAll, counts }.
 export async function getMyOrders(options) {
   const token = await auth.currentUser.getIdToken();
@@ -66,6 +67,33 @@ export async function setOrderStatus(id, status) {
       Authorization: "Bearer " + token,
     },
     body: JSON.stringify({ status: status }),
+  });
+  return readResponse(response);
+}
+
+// HIDE ONE: PATCH /api/orders/abc123/hidden with { hidden: true } (or false to show it again).
+// Hiding only takes a finished order off MY list. It isn't deleted, and the other person still sees it.
+// Success: 200 OK. A pending or accepted order: 409 Conflict.
+export async function setOrderHidden(id, hidden) {
+  const token = await auth.currentUser.getIdToken();
+  const response = await fetch("/api/orders/" + id + "/hidden", {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: "Bearer " + token,
+    },
+    body: JSON.stringify({ hidden: hidden }),
+  });
+  return readResponse(response);
+}
+
+// "CLEAR FINISHED": POST /api/orders/hide-finished -> hides all my declined, cancelled and
+// completed orders at once. Success: 200 OK with { hidden: 4 } (how many were hidden).
+export async function hideFinishedOrders() {
+  const token = await auth.currentUser.getIdToken();
+  const response = await fetch("/api/orders/hide-finished", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + token },
   });
   return readResponse(response);
 }

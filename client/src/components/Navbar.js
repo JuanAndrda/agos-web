@@ -1,9 +1,12 @@
 // Navbar.js: the white bar at the top. NavLink is React Router's Link that also knows
 // which page is open, so we can highlight it. Moving between pages doesn't reload the
 // whole page: that is what makes our app a single-page application (SPA).
+// "Log out" first asks "Are you sure?" (ConfirmDialog), so a wrong click doesn't log you out.
+import { useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import { logout } from "../services/authService";
 import Logo from "./Logo";
+import ConfirmDialog from "./ConfirmDialog";
 
 // "Ana Reyes" -> "AR", for the round avatar. One-word names give one letter.
 function initials(name) {
@@ -15,13 +18,26 @@ function initials(name) {
     .join("");
 }
 
-// user and cart are props from App.js (through MainLayout.js)
-function Navbar({ user, cart }) {
+// user, cart and notify are props from App.js (through MainLayout.js)
+function Navbar({ user, cart, notify }) {
   const navigate = useNavigate();
+  const [askLogout, setAskLogout] = useState(false); // true = the "Log out?" box is open
+  const [loggingOut, setLoggingOut] = useState(false);
 
+  // Runs after the person presses "Log out" INSIDE the box
   async function handleLogout() {
-    await logout();
-    navigate("/");
+    setLoggingOut(true);
+    try {
+      await logout();
+      setAskLogout(false);
+      navigate("/");
+      notify("You're logged out. See you again!");
+    } catch (err) {
+      console.error(err);
+      notify("We couldn't log you out. Check your internet and try again.", "error");
+    } finally {
+      setLoggingOut(false);
+    }
   }
 
   const shownName = user ? user.name || user.email : "";
@@ -29,9 +45,11 @@ function Navbar({ user, cart }) {
   return (
     <header className="navbar">
       <div className="navbar-inner">
-        <Link to="/" className="brand">
+        <Link to="/" className="brand" aria-label="AgosUgnayan home">
           <Logo />
-          AgosUgnayan
+          <span>
+            Agos<span className="brand-accent">Ugnayan</span>
+          </span>
         </Link>
 
         {user && (
@@ -83,7 +101,7 @@ function Navbar({ user, cart }) {
                 </span>
                 {user.role && <span className="role-badge">{user.role === "farmer" ? "Farmer" : "Buyer"}</span>}
               </span>
-              <button type="button" className="btn btn-light" onClick={handleLogout}>
+              <button type="button" className="btn btn-light" onClick={() => setAskLogout(true)}>
                 Log out
               </button>
             </>
@@ -99,6 +117,20 @@ function Navbar({ user, cart }) {
           )}
         </div>
       </div>
+
+      <ConfirmDialog
+        open={askLogout}
+        title="Log out?"
+        message={
+          user && user.role === "buyer" && cart.length > 0
+            ? `Your cart (${cart.length} item${cart.length === 1 ? "" : "s"}) is saved on this device, so it will be here when you log in again.`
+            : "You'll need your email and password to log in again."
+        }
+        confirmText="Log out"
+        busy={loggingOut}
+        onConfirm={handleLogout}
+        onCancel={() => setAskLogout(false)}
+      />
     </header>
   );
 }

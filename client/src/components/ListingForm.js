@@ -7,6 +7,7 @@ import { TOWNS, formatPeso } from "../constants";
 import { getCrops } from "../services/cropsService";
 import { getCropInfo } from "../services/wikipediaService";
 import CropPicker from "./CropPicker";
+import ConfirmDialog from "./ConfirmDialog";
 
 const EMPTY_FORM = {
   crop: "",
@@ -63,6 +64,7 @@ function checkForm(form, crops) {
 function ListingForm({ initialValues, onSave, onCancel, saveText, locked }) {
   const editing = Boolean(initialValues);
   const [form, setForm] = useState({ ...EMPTY_FORM, ...initialValues });
+  const [askDiscard, setAskDiscard] = useState(false); // true = the "Discard your changes?" box is open
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
@@ -150,6 +152,18 @@ function ListingForm({ initialValues, onSave, onCancel, saveText, locked }) {
   // The chosen crop from the catalog, and its newest PSA price (null when PSA has no recent price)
   const chosenCrop = crops ? crops.find((crop) => crop.name === form.crop) : undefined;
   const suggestion = chosenCrop ? chosenCrop.latest : null;
+
+  // Did the farmer type or change anything? We compare each field with how the form started.
+  function hasChanges() {
+    const start = { ...EMPTY_FORM, ...initialValues };
+    return Object.keys(EMPTY_FORM).some((name) => String(form[name] || "") !== String(start[name] || ""));
+  }
+
+  // Cancel: if something was typed, ask first, so the work isn't lost by one wrong click
+  function handleCancel() {
+    if (hasChanges()) setAskDiscard(true);
+    else onCancel();
+  }
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -403,10 +417,21 @@ function ListingForm({ initialValues, onSave, onCancel, saveText, locked }) {
         <button type="submit" className="btn btn-primary" disabled={saving}>
           {saving ? "Saving..." : saveText}
         </button>
-        <button type="button" className="btn btn-secondary" onClick={onCancel} disabled={saving}>
+        <button type="button" className="btn btn-secondary" onClick={handleCancel} disabled={saving}>
           Cancel
         </button>
       </div>
+
+      <ConfirmDialog
+        open={askDiscard}
+        title="Discard your changes?"
+        message={<p>What you typed in this form will be lost.</p>}
+        confirmText="Discard changes"
+        cancelText="Keep editing"
+        danger
+        onConfirm={onCancel}
+        onCancel={() => setAskDiscard(false)}
+      />
     </form>
   );
 }

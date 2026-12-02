@@ -1,11 +1,13 @@
 // Cart.js: the buyer's cart. Change the kilos, remove items, see the total, then send everything
 // as order requests with ONE call: POST /api/orders. The server checks the stock again inside a
 // Firestore transaction (server/orders.js), because another buyer may have ordered in the meantime.
+// Remove has an Undo button in its pop-up message. "Clear cart" removes everything, so it asks first.
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { placeOrders } from "../services/ordersService";
 import { formatPeso } from "../constants";
 import ErrorMessage from "../components/ErrorMessage";
+import ConfirmDialog from "../components/ConfirmDialog";
 
 // Checks one cart item. Returns a message, or "" when it is OK.
 function checkItem(item) {
@@ -15,14 +17,15 @@ function checkItem(item) {
   return "";
 }
 
-// cart and setCart are props from App.js
-function Cart({ cart, setCart }) {
+// cart, setCart and notify are props from App.js
+function Cart({ cart, setCart, notify }) {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const [sentCount, setSentCount] = useState(0); // how many orders were sent (0 = none yet)
+  const [askClear, setAskClear] = useState(false); // true = the "Clear your cart?" box is open
 
   useEffect(() => {
-    document.title = "Cart · AgosUgnayan Web";
+    document.title = "Cart · AgosUgnayan";
   }, []);
 
   // Change the kilos of one item (the number box)
@@ -30,9 +33,20 @@ function Cart({ cart, setCart }) {
     setCart(cart.map((item) => (item.listing.id === listingId ? { listing: item.listing, quantityKg: quantityKg } : item)));
   }
 
-  // Remove one item: keep every item except this one
+  // Remove one item: keep every item except this one. The pop-up message has an Undo button
+  // that puts the SAME cart back (we keep a copy of it in "before").
   function removeFromCart(listingId) {
+    const before = cart;
+    const removed = cart.find((item) => item.listing.id === listingId);
     setCart(cart.filter((item) => item.listing.id !== listingId));
+    notify(`${removed.listing.crop} was removed from your cart.`, "success", "Undo", () => setCart(before));
+  }
+
+  // Runs when the buyer presses "Clear cart" INSIDE the "Clear your cart?" box
+  function clearCart() {
+    setCart([]);
+    setAskClear(false);
+    notify("Your cart is empty now.");
   }
 
   // The total of the whole cart: add up kilos × price of every item with reduce()
@@ -46,6 +60,7 @@ function Cart({ cart, setCart }) {
       const orders = await placeOrders(cart); // CREATE: POST /api/orders -> 201 Created
       setCart([]); // the orders are sent, so empty the cart
       setSentCount(orders.length);
+      notify(orders.length === 1 ? "Your order request was sent." : `Your ${orders.length} order requests were sent.`);
     } catch (err) {
       console.error(err);
       setError(err.message); // 409 Conflict, like "Only 3 kg of Tomato from Ana Reyes is left. Lower the quantity."
@@ -113,7 +128,12 @@ function Cart({ cart, setCart }) {
                     )}
                   </div>
                   <p className="cart-item-total">₱{formatPeso((item.quantityKg || 0) * listing.pricePerKg)}</p>
-                  <button type="button" className="btn btn-danger" onClick={() => removeFromCart(listing.id)}>
+                  <button
+                    type="button"
+                    className="btn btn-danger"
+                    onClick={() => removeFromCart(listing.id)}
+                    aria-label={`Remove ${listing.crop} from your cart`}
+                  >
                     Remove
                   </button>
                 </li>
@@ -122,6 +142,9 @@ function Cart({ cart, setCart }) {
           </ul>
 
           <div className="cart-footer">
+            <button type="button" className="link-button cart-clear" onClick={() => setAskClear(true)} disabled={sending}>
+              Clear cart
+            </button>
             <p className="cart-total">
               Total <strong>₱{formatPeso(total)}</strong>
             </p>
@@ -132,6 +155,16 @@ function Cart({ cart, setCart }) {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={askClear}
+        title="Clear your cart?"
+        message={<p>All {cart.length} item{cart.length === 1 ? "" : "s"} will be removed. No order requests will be sent.</p>}
+        confirmText="Clear cart"
+        danger
+        onConfirm={clearCart}
+        onCancel={() => setAskClear(false)}
+      />
     </section>
   );
 }
