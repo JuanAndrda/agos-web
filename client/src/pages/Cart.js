@@ -71,10 +71,12 @@ function Cart({ cart, setCart, notify }) {
 
   return (
     <section>
-      <div className="page-banner">
-        <h1>Your cart</h1>
-        <p>Send an order request. The farmer accepts it, then you agree on payment and pickup by phone.</p>
-      </div>
+      <header className="page-header">
+        <div>
+          <h1>Your cart</h1>
+          <p>Send an order request. The farmer accepts it, then you agree on payment and pickup by phone.</p>
+        </div>
+      </header>
 
       {sentCount > 0 && (
         <p className="success-box" role="status">
@@ -92,7 +94,9 @@ function Cart({ cart, setCart, notify }) {
           </Link>
         </div>
       ) : (
-        <div className="card cart">
+        // Two columns on a laptop: the items (left) and the summary with the total and the button
+        // (right, it stays in view while you scroll). On a phone the summary goes under the items.
+        <div className="cart-layout">
           <ul className="cart-list">
             {cart.map((item) => {
               const { listing } = item;
@@ -103,8 +107,9 @@ function Cart({ cart, setCart, notify }) {
                   <div className="cart-item-info">
                     <strong>{listing.crop}</strong>
                     <span className="muted">
-                      {listing.ownerName} · {listing.town} · ₱{formatPeso(listing.pricePerKg)}/kg
+                      {listing.ownerName} · {listing.town}
                     </span>
+                    <span className="muted small">₱{formatPeso(listing.pricePerKg)} per kg · {listing.quantityKg} kg available</span>
                   </div>
                   <div className="cart-item-kilos">
                     <label htmlFor={inputId}>Kilos</label>
@@ -127,10 +132,12 @@ function Cart({ cart, setCart, notify }) {
                       </p>
                     )}
                   </div>
-                  <p className="cart-item-total">₱{formatPeso((item.quantityKg || 0) * listing.pricePerKg)}</p>
+                  <p className="cart-item-total">
+                    <span className="cell-label">Subtotal</span>₱{formatPeso((item.quantityKg || 0) * listing.pricePerKg)}
+                  </p>
                   <button
                     type="button"
-                    className="btn btn-danger"
+                    className="btn btn-ghost btn-small cart-remove"
                     onClick={() => removeFromCart(listing.id)}
                     aria-label={`Remove ${listing.crop} from your cart`}
                   >
@@ -141,18 +148,31 @@ function Cart({ cart, setCart, notify }) {
             })}
           </ul>
 
-          <div className="cart-footer">
+          <aside className="cart-summary" aria-label="Order summary">
+            <h2>Summary</h2>
+            <dl>
+              <div>
+                <dt>Items</dt>
+                <dd>{cart.length}</dd>
+              </div>
+              <div>
+                <dt>Farmers</dt>
+                {/* new Set() keeps each farmer once, so .size = how many different farmers */}
+                <dd>{new Set(cart.map((item) => item.listing.ownerId)).size}</dd>
+              </div>
+              <div className="cart-total">
+                <dt>Total</dt>
+                <dd>₱{formatPeso(total)}</dd>
+              </div>
+            </dl>
+            <button type="button" className="btn btn-primary btn-block" onClick={handleCheckout} disabled={sending || hasProblem}>
+              {sending ? "Sending..." : "Send order request"}
+            </button>
+            <p className="help">No payment in the app. You and each farmer agree on payment and pickup by phone.</p>
             <button type="button" className="link-button cart-clear" onClick={() => setAskClear(true)} disabled={sending}>
               Clear cart
             </button>
-            <p className="cart-total">
-              Total <strong>₱{formatPeso(total)}</strong>
-            </p>
-            <p className="help">No payment in the app. You and the farmer agree on payment and pickup by phone.</p>
-            <button type="button" className="btn btn-primary" onClick={handleCheckout} disabled={sending || hasProblem}>
-              {sending ? "Sending..." : "Send order request"}
-            </button>
-          </div>
+          </aside>
         </div>
       )}
 

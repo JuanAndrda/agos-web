@@ -161,13 +161,15 @@ function Marketplace({ user, cart, setCart }) {
 
   return (
     <section>
-      {/* page-banner-tall leaves room at the bottom, so the filter box can overlap it */}
-      <div className="page-banner page-banner-tall">
-        <h1>Marketplace</h1>
-        <p>Crops that Iloilo farmers are selling now.</p>
-      </div>
+      <header className="page-header">
+        <div>
+          <h1>Marketplace</h1>
+          <p>Crops that Iloilo farmers are selling now. Prices are set by each farmer.</p>
+        </div>
+      </header>
 
-      <div className="filters card">
+      {/* The filters: the search on its own row, then the dropdowns in one row */}
+      <div className="filters toolbar">
         <SearchBar id="listing-search" label="Search a crop" value={search} onChange={(value) => changeFilter(setSearch, value)} placeholder="e.g. eggplant" />
 
         <div className="filter-row">

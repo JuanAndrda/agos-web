@@ -1,9 +1,10 @@
-// ListingCard.js: one crop listing as a card. Used on the Marketplace and on My Listings.
-// "children" are extra buttons (Edit, Delete...) that only My Listings passes in.
+// ListingCard.js: one crop listing as a card, on the Marketplace.
+// (Since Dec 2, My Listings shows the farmer's own listings as ROWS instead, see MyListings.js,
+// because a farmer manages them like a list, while a buyer browses them like a shop.)
+// "children" are extra things under the card, like the Add to cart box.
 // "photo" is the crop's Wikipedia photo (the same one Crop Details shows). The page loads it
-// and passes it in. If there is none, the card simply has no picture.
-// "showFarmer" is false on My Listings, where every listing is the farmer's own,
-// so we hide the farmer's name and contact number there.
+// and passes it in. If there is none, the card shows the crop's first letter.
+// "showFarmer" = false hides the farmer's name and contact number.
 import { Link } from "react-router-dom";
 import { formatPeso, cropLink } from "../constants";
 
@@ -31,32 +32,43 @@ function ListingCard({ listing, photo, children, showFarmer = true }) {
   // Sold out = every kilo was ordered (the server marks it sold when the stock reaches 0 kg)
   const soldOut = sold && listing.quantityKg === 0;
 
+  // Dec 2 redesign. The card reads top to bottom in the order a buyer decides:
+  //   photo -> crop name and status -> PRICE (the biggest text) -> kilos, town, harvest
+  //   -> notes -> who sells it -> the buttons
   return (
-    <article className={sold ? "card listing-card sold" : "card listing-card"}>
+    <article className={sold ? "listing-card sold" : "listing-card"}>
       {/* The crop photo from Wikipedia. The farmer never uploads a photo: we show the crop's own. */}
-      {photo && <img className="listing-photo" src={photo} alt={`${listing.crop}, from Wikipedia`} />}
-
-      {/* The colored top of the card, with the crop name and the status */}
-      <div className="listing-top">
-        <h3>
-          <Link to={cropLink(listing.crop)}>{listing.crop}</Link>
-        </h3>
+      <div className="listing-media">
+        {photo ? (
+          <img className="listing-photo" src={photo} alt={`${listing.crop}, from Wikipedia`} loading="lazy" />
+        ) : (
+          <span className="listing-photo listing-photo-empty" aria-hidden="true">
+            {listing.crop[0]}
+          </span>
+        )}
         {/* The status is written in words, not shown by color alone */}
         <span className={sold ? "status status-sold" : "status status-available"}>
           {soldOut ? "Sold out" : sold ? "Sold" : "Available"}
         </span>
-        {/* Test data made by server/demo/seed.js, so nobody takes it for a real farmer's listing */}
-        {listing.demo && <span className="demo-badge">Demo</span>}
       </div>
 
       <div className="listing-body">
+        <div className="listing-title">
+          <h3>
+            <Link to={cropLink(listing.crop)}>{listing.crop}</Link>
+          </h3>
+          {/* Test data made by server/demo/seed.js, so nobody takes it for a real farmer's listing */}
+          {listing.demo && <span className="demo-badge">Demo</span>}
+        </div>
+
         <p className="listing-price">
-          ₱{formatPeso(listing.pricePerKg)} <span>per kg</span>
+          ₱{formatPeso(listing.pricePerKg)} <span>/ kg</span>
         </p>
 
+        {/* Quantity, Town and Harvest: small labels above their values, side by side */}
         <dl className="listing-facts">
           <div>
-            <dt>Quantity</dt>
+            <dt>Available</dt>
             <dd>{Number(listing.quantityKg).toLocaleString("en-PH")} kg</dd>
           </div>
           <div>
@@ -71,13 +83,13 @@ function ListingCard({ listing, photo, children, showFarmer = true }) {
           )}
         </dl>
 
-        {listing.notes && <p className="listing-notes">{listing.notes}</p>}
+        {listing.notes && <p className="listing-notes">"{listing.notes}"</p>}
 
-        {/* The seller row at the bottom: who sells it and how to reach them */}
+        {/* The seller row: who sells it and how to reach them */}
         {showFarmer && (
           <div className="listing-seller">
             <span className="seller-name" title={listing.ownerName}>
-              Sold by <strong>{listing.ownerName}</strong>
+              <strong>{listing.ownerName}</strong>
             </span>
             {/* Older listings were posted before we added the number, so we check that there is one */}
             {listing.contactNumber && (

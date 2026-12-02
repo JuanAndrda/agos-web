@@ -90,7 +90,8 @@ function Navbar({ user, cart, notify }) {
                   {cart.length > 0 && <span className="cart-count">{cart.length}</span>}
                 </NavLink>
               )}
-              <span className="user-name">
+              {/* "title" shows the full name when you point at it (the name hides on small screens) */}
+              <span className="user-name" title={shownName}>
                 <span className="avatar" aria-hidden="true">
                   {initials(shownName)}
                 </span>
@@ -101,16 +102,16 @@ function Navbar({ user, cart, notify }) {
                 </span>
                 {user.role && <span className="role-badge">{user.role === "farmer" ? "Farmer" : "Buyer"}</span>}
               </span>
-              <button type="button" className="btn btn-light" onClick={() => setAskLogout(true)}>
+              <button type="button" className="btn btn-secondary" onClick={() => setAskLogout(true)}>
                 Log out
               </button>
             </>
           ) : (
             <>
-              <Link to="/login" className="btn btn-light">
+              <Link to="/login" className="btn btn-secondary">
                 Log in
               </Link>
-              <Link to="/register" className="btn btn-primary btn-pill nav-signup">
+              <Link to="/register" className="btn btn-primary nav-signup">
                 Create account
               </Link>
             </>

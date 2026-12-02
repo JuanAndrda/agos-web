@@ -11,7 +11,8 @@ import {
   deleteListing,
 } from "../services/listingsService";
 import { getCropPhotos } from "../services/wikipediaService";
-import ListingCard from "../components/ListingCard";
+import { Link } from "react-router-dom";
+import { formatPeso, cropLink } from "../constants";
 import ListingForm from "../components/ListingForm";
 import Loading from "../components/Loading";
 import ErrorMessage from "../components/ErrorMessage";
@@ -25,6 +26,12 @@ function sortListings(list) {
     if (a.status !== b.status) return a.status === "available" ? -1 : 1;
     return time(b) - time(a);
   });
+}
+
+// "2026-11-18" -> "Nov 18" (the year is left out to keep the row short)
+function formatDay(text) {
+  const [year, month, day] = text.split("-").map(Number);
+  return new Date(year, month - 1, day).toLocaleDateString("en-PH", { month: "short", day: "numeric" });
 }
 
 // notify is a prop from App.js: it shows the pop-up message (Toast.js)
@@ -135,17 +142,17 @@ function MyListings({ notify }) {
 
   return (
     <section>
-      <div className="page-banner page-head">
+      <header className="page-header">
         <div>
           <h1>My Listings</h1>
           <p>The crops you are selling. Only you can change them.</p>
         </div>
         {formMode === null && (
-          <button type="button" className="btn btn-light" onClick={() => openForm("add")}>
+          <button type="button" className="btn btn-primary" onClick={() => openForm("add")}>
             + Post a crop
           </button>
         )}
-      </div>
+      </header>
 
       {formMode !== null && (
         <ListingForm
@@ -172,42 +179,90 @@ function MyListings({ notify }) {
       )}
 
       {!loading && !error && listings.length > 0 && (
-        <div className="listing-grid">
+        // One ROW per listing (a farmer manages a list, so rows are easier to scan than cards).
+        // On a laptop the row is: photo + crop | price | stock | town | buttons.
+        // On a phone App.css stacks the parts on top of each other.
+        <ul className="manage-list">
           {listings.map((listing) => {
             const busy = busyId === listing.id;
+            const sold = listing.status === "sold";
             // The server tells us how many orders are still open on this listing (GET /api/listings/mine)
             const openOrders = listing.pendingOrders + listing.acceptedOrders;
             return (
-              <ListingCard key={listing.id} listing={listing} photo={photos[listing.crop]} showFarmer={false}>
+              <li key={listing.id} className={sold ? "manage-row sold" : "manage-row"}>
+                <div className="manage-item">
+                  {photos[listing.crop] ? (
+                    <img className="manage-thumb" src={photos[listing.crop]} alt="" />
+                  ) : (
+                    <span className="manage-thumb" aria-hidden="true">
+                      {listing.crop[0]}
+                    </span>
+                  )}
+                  <div>
+                    <h3>
+                      <Link to={cropLink(listing.crop)}>{listing.crop}</Link>
+                      {listing.demo && <span className="demo-badge">Demo</span>}
+                    </h3>
+                    {/* The status in words, so it doesn't rely on color alone */}
+                    <span className={sold ? "status status-sold" : "status status-available"}>
+                      {sold && listing.quantityKg === 0 ? "Sold out" : sold ? "Sold" : "Available"}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Each value has a small label, so the row reads like a table */}
+                <dl className="manage-facts">
+                  <div>
+                    <dt>Price</dt>
+                    <dd className="manage-price">₱{formatPeso(listing.pricePerKg)}/kg</dd>
+                  </div>
+                  <div>
+                    <dt>In stock</dt>
+                    <dd>{Number(listing.quantityKg).toLocaleString("en-PH")} kg</dd>
+                  </div>
+                  <div>
+                    <dt>Town</dt>
+                    <dd>{listing.town}</dd>
+                  </div>
+                  <div>
+                    <dt>Harvest</dt>
+                    <dd>{listing.harvestDate ? formatDay(listing.harvestDate) : "—"}</dd>
+                  </div>
+                </dl>
+
+                <div className="manage-actions">
+                  <button type="button" className="btn btn-secondary btn-small" disabled={busy} onClick={() => openForm(listing)}>
+                    Edit
+                  </button>
+                  {listing.status === "available" && (
+                    <button type="button" className="btn btn-secondary btn-small" disabled={busy} onClick={() => handleMarkSold(listing)}>
+                      Mark as sold
+                    </button>
+                  )}
+                  {/* The server also says no (409), but we turn the button off so the farmer sees why first */}
+                  <button
+                    type="button"
+                    className="btn btn-danger btn-small"
+                    disabled={busy || openOrders > 0}
+                    title={openOrders > 0 ? "This listing has open orders, so it can't be deleted yet." : undefined}
+                    onClick={() => setToDelete(listing)}
+                    aria-label={`Delete the ${listing.crop} listing`}
+                  >
+                    Delete
+                  </button>
+                </div>
+
                 {openOrders > 0 && (
                   <p className="lock-note">
-                    🔒 {listing.pendingOrders > 0 && `${listing.pendingOrders} order${listing.pendingOrders === 1 ? "" : "s"} waiting. `}
+                    {listing.pendingOrders > 0 && `${listing.pendingOrders} order${listing.pendingOrders === 1 ? "" : "s"} waiting. `}
                     {listing.acceptedOrders > 0 && `${listing.acceptedOrders} accepted. `}
                     The crop, price and town are locked, and it can't be deleted until the orders are finished.
                   </p>
                 )}
-                <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => openForm(listing)}>
-                  Edit
-                </button>
-                {listing.status === "available" && (
-                  <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => handleMarkSold(listing)}>
-                    Mark as sold
-                  </button>
-                )}
-                {/* The server also says no (409), but we turn the button off so the farmer sees why first */}
-                <button
-                  type="button"
-                  className="btn btn-danger"
-                  disabled={busy || openOrders > 0}
-                  title={openOrders > 0 ? "This listing has open orders, so it can't be deleted yet." : undefined}
-                  onClick={() => setToDelete(listing)}
-                >
-                  Delete
-                </button>
-              </ListingCard>
+              </li>
             );
           })}
-        </div>
+        </ul>
       )}
 
       {/* The "Are you sure?" box for Delete. It only opens when toDelete is a listing. */}

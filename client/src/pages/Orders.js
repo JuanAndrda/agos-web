@@ -43,25 +43,35 @@ function formatDay(text) {
   return text ? new Date(text).toLocaleDateString("en-PH", { month: "short", day: "numeric", year: "numeric" }) : "";
 }
 
-// One order as a row: what, how much, the total, who, the status, and the buttons
-function OrderRow({ order, who, children }) {
+// One order as a row. Dec 2 redesign: on a laptop the row has 5 columns, like a table:
+//   ORDER (crop, kilos x price, date) | BUYER or FARMER (name, contact) | TOTAL | STATUS | buttons
+// "partyLabel" is "Buyer" (the farmer's view) or "Farmer" (the buyer's view), and "who" is that
+// person's name and contact. On a phone App.css stacks the columns, and the small labels show.
+function OrderRow({ order, partyLabel, who, children }) {
   return (
     <li className="order-row">
-      <div className="order-main">
-        <strong>
-          {order.quantityKg} kg {order.crop}
+      <div className="order-item">
+        <span className="order-crop">
+          {order.crop}
           {/* Test data (server/demo/seed.js), not a real order */}
           {order.demo && <span className="demo-badge">Demo</span>}
-        </strong>
-        <span className="muted">
-          ₱{formatPeso(order.pricePerKg)}/kg · {formatDay(order.createdAt)}
         </span>
-        <span>{who}</span>
+        <span className="order-sub">
+          {order.quantityKg} kg × ₱{formatPeso(order.pricePerKg)} · {formatDay(order.createdAt)}
+        </span>
       </div>
-      <p className="order-total">₱{formatPeso(order.total)}</p>
-      {/* The status in words, so it doesn't rely on color alone */}
-      <span className={`order-status order-${order.status}`}>{STATUS_TEXT[order.status]}</span>
-      {children && <div className="order-actions">{children}</div>}
+      <div className="order-party">
+        <span className="cell-label">{partyLabel}</span>
+        {who}
+      </div>
+      <div className="order-total">
+        <span className="cell-label">Total</span>₱{formatPeso(order.total)}
+      </div>
+      <div className="order-state">
+        {/* The status in words, so it doesn't rely on color alone */}
+        <span className={`order-status order-${order.status}`}>{STATUS_TEXT[order.status]}</span>
+      </div>
+      <div className="order-actions">{children}</div>
     </li>
   );
 }
@@ -332,14 +342,16 @@ function Orders({ user, notify }) {
 
   return (
     <section>
-      <div className="page-banner">
-        <h1>Orders</h1>
-        <p>
-          {isFarmer
-            ? "Order requests from buyers for your crops. Accept or decline each one, then mark it completed after pickup."
-            : "Your order requests. The farmer accepts or declines each one."}
-        </p>
-      </div>
+      <header className="page-header">
+        <div>
+          <h1>Orders</h1>
+          <p>
+            {isFarmer
+              ? "Order requests from buyers for your crops. Accept or decline each one, then mark it completed after pickup."
+              : "Your order requests. The farmer accepts or declines each one."}
+          </p>
+        </div>
+      </header>
 
       {/* Help: what each status means, in plain words (open it only if you need it) */}
       <details className="help-panel">
@@ -413,15 +425,25 @@ function Orders({ user, notify }) {
               )}
             </div>
           ) : (
+            <>
+            {/* Column names above the rows (laptop only; on a phone each value has its own small label) */}
+            <div className="order-head" aria-hidden="true">
+              <span>Order</span>
+              <span>{isFarmer ? "Buyer" : "Farmer"}</span>
+              <span>Total</span>
+              <span>Status</span>
+              <span></span>
+            </div>
             <ul className={loading ? "order-list results-loading" : "order-list"} aria-busy={loading}>
               {orders.map((order) =>
                 isFarmer ? (
                   <OrderRow
                     key={order.id}
                     order={order}
+                    partyLabel="Buyer"
                     who={
                       <>
-                        From <strong>{order.buyerName}</strong>{" "}
+                        <strong>{order.buyerName}</strong>
                         {order.buyerEmail && <a href={`mailto:${order.buyerEmail}`}>{order.buyerEmail}</a>}
                       </>
                     }
@@ -449,9 +471,11 @@ function Orders({ user, notify }) {
                   <OrderRow
                     key={order.id}
                     order={order}
+                    partyLabel="Farmer"
                     who={
                       <>
-                        From <strong>{order.farmerName}</strong> in {order.town}{" "}
+                        <strong>{order.farmerName}</strong>
+                        <span className="muted">{order.town}</span>
                         {order.farmerContact && <a href={`tel:${order.farmerContact}`}>{order.farmerContact}</a>}
                       </>
                     }
@@ -466,6 +490,7 @@ function Orders({ user, notify }) {
                 )
               )}
             </ul>
+            </>
           )}
           {totalAll > 0 && pagination}
         </div>

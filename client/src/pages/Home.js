@@ -1,26 +1,33 @@
 // Home.js: the landing page at "/", the first page a visitor sees. Anyone can open it, even
 // before logging in. It uses two APIs we already have:
 //   1. our server's GET /api/crops (our crop catalog with PSA prices), which doesn't need a login
-//   2. Wikipedia, for a photo of each crop (getCropPhotos, shared with Market Prices)
+//   2. Wikipedia, for a small photo of each crop (getCropPhotos, shared with Market Prices)
+//
+// Dec 2 redesign: the page has 3 parts, top to bottom:
+//   1. The hero: what AgosUgnayan is + the buttons (left), and a "price board" with this month's
+//      PSA prices for the popular crops (right). Real data, so the page is useful at first glance.
+//   2. How it works: 3 numbered steps in a row.
+//   3. Who it is for: one column for farmers, one for buyers.
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { getCrops } from "../services/cropsService";
 import { getCropPhotos } from "../services/wikipediaService";
 import { TOWNS, formatPeso, cropLink } from "../constants";
-import Loading from "../components/Loading";
 import ErrorMessage from "../components/ErrorMessage";
 
 // The 3 steps in "How it works"
 const STEPS = [
-  { title: "Check the price", text: "See PSA's farmgate price per kg, so you know what is fair." },
-  { title: "Find a crop and order", text: "Search the Marketplace by crop, town and price, then add it to your cart." },
-  { title: "The farmer accepts", text: "The farmer accepts your order request. Then you agree on pickup and payment by phone." },
+  { title: "Check the fair price", text: "See PSA's latest farmgate price per kilo for each crop in Iloilo." },
+  { title: "Find a crop and order", text: "Search the Marketplace by crop, town and price, then send an order request." },
+  { title: "Agree with the farmer", text: "The farmer accepts, then you agree on pickup and payment by phone." },
 ];
+
+const BOARD_SIZE = 6; // how many crops the price board shows
 
 // user is a prop from App.js: null when nobody is logged in
 function Home({ user }) {
   const [crops, setCrops] = useState([]); // every crop in our catalog
-  const [popular, setPopular] = useState([]); // the 10 popular crops we show as tiles
+  const [board, setBoard] = useState([]); // the popular crops on the price board
   const [photos, setPhotos] = useState({}); // like { Tomato: "https://upload.wikimedia.org/..." }
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -37,12 +44,11 @@ function Home({ user }) {
     setError("");
     try {
       const data = await getCrops(); // GET /api/crops -> every crop with its newest price
-      // 71 tiles would be too many for the Home page, so we show the 10 "popular" crops.
-      // The rest are on Market Prices.
-      const popularCrops = data.crops.filter((c) => c.popular);
+      // Only popular crops that HAVE a PSA price go on the board
+      const popularCrops = data.crops.filter((c) => c.popular && c.latest).slice(0, BOARD_SIZE);
       setCrops(data.crops);
-      setPopular(popularCrops);
-      setLoading(false); // show the tiles now; the photos come after
+      setBoard(popularCrops);
+      setLoading(false); // show the prices now; the photos come after
       setPhotos(await getCropPhotos(popularCrops.map((c) => c.name))); // GET Wikipedia
     } catch (err) {
       console.error(err);
@@ -58,94 +64,107 @@ function Home({ user }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // The month of the board's prices, like "September 2026" (the newest month on the board)
+  const boardMonth = board.length > 0 ? board[0].latest.month : "";
+
   return (
     <div className="home">
-      {/* 1. The hero: the big welcome box at the top */}
+      {/* 1. The hero */}
       <section className="hero">
         <div className="hero-text">
-          <span className="hero-tag">For Iloilo farmers and buyers</span>
-          <h1>Fair crop prices, straight from the farm</h1>
-          <p>
-            Check PSA's latest farmgate prices, then buy fresh crops directly from farmers
-            in your town.
+          <p className="eyebrow">Iloilo farmgate prices · Direct from farmers</p>
+          <h1>Know the fair price. Buy straight from the farm.</h1>
+          <p className="hero-lead">
+            AgosUgnayan shows PSA's latest farmgate prices for Iloilo crops, and connects buyers with
+            the farmers who grow them.
           </p>
           <div className="hero-actions">
             {user ? (
               <>
-                <Link to="/prices" className="btn btn-primary btn-pill">
-                  See market prices →
-                </Link>
-                <Link to="/marketplace" className="btn btn-secondary btn-pill">
+                <Link to="/marketplace" className="btn btn-primary btn-lg">
                   Go to the Marketplace
+                </Link>
+                <Link to="/prices" className="btn btn-secondary btn-lg">
+                  See market prices
                 </Link>
               </>
             ) : (
               <>
-                <Link to="/register" className="btn btn-primary btn-pill">
-                  Get started →
+                <Link to="/register" className="btn btn-primary btn-lg">
+                  Create a free account
                 </Link>
-                <Link to="/login" className="btn btn-secondary btn-pill">
-                  I already have an account
+                <Link to="/login" className="btn btn-secondary btn-lg">
+                  Log in
                 </Link>
               </>
             )}
           </div>
-          <div className="hero-stats">
-            <p>
-              <strong>{crops.length || 71} crops</strong>
-              <span>tracked by PSA</span>
-            </p>
-            <p>
-              <strong>{TOWNS.length} towns</strong>
-              <span>across Iloilo</span>
-            </p>
-            <p>
-              <strong>Free</strong>
-              <span>order straight from the farmer</span>
-            </p>
+          {/* Small facts under the buttons, separated by dots */}
+          <ul className="hero-facts">
+            <li>{crops.length || 71} crops tracked</li>
+            <li>{TOWNS.length} towns and cities</li>
+            <li>Free for farmers and buyers</li>
+          </ul>
+        </div>
+
+        {/* The price board: this month's PSA price for the popular crops */}
+        <div className="price-board" aria-labelledby="board-title">
+          <div className="price-board-head">
+            <h2 id="board-title">Farmgate prices</h2>
+            <span className="muted small">{boardMonth ? `PSA · ${boardMonth}` : "PSA OpenSTAT"}</span>
+          </div>
+
+          {/* While loading: grey placeholder rows of the same size, so the page doesn't jump */}
+          {loading && (
+            <ul className="board-list" aria-hidden="true">
+              {Array.from({ length: BOARD_SIZE }).map((_, i) => (
+                <li key={i} className="board-row board-row-skeleton">
+                  <span className="board-thumb" />
+                  <span className="skeleton-line" />
+                </li>
+              ))}
+            </ul>
+          )}
+          {error && <ErrorMessage message={error} onRetry={loadCrops} />}
+
+          {!loading && !error && (
+            <ul className="board-list">
+              {board.map((c) => (
+                <li key={c.name}>
+                  <Link to={cropLink(c.name)} className="board-row">
+                    {photos[c.name] ? (
+                      <img className="board-thumb" src={photos[c.name]} alt="" />
+                    ) : (
+                      <span className="board-thumb" aria-hidden="true">
+                        {c.name[0]}
+                      </span>
+                    )}
+                    <span className="board-name">
+                      {c.name}
+                      <small>{c.category}</small>
+                    </span>
+                    <span className="board-price">
+                      ₱{formatPeso(c.latest.pricePerKg)}
+                      <small>per kg</small>
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <div className="price-board-foot">
+            <span className="muted small">Monthly prices, not real-time</span>
+            <Link to="/prices">All {crops.length || ""} crops →</Link>
           </div>
         </div>
-        <img className="hero-art" src="/basket.svg" alt="" />
       </section>
 
-      {/* 2. Crop tiles: one per crop, with its Wikipedia photo and its newest PSA price */}
-      <section className="home-section">
-        <div className="section-head">
-          <h2>Popular crops</h2>
-          <Link to="/prices">See all {crops.length || ""} crops</Link>
-        </div>
-        {!user && <p className="muted small">Log in to open a crop's full price history.</p>}
-
-        {loading && <Loading text="Getting prices from PSA..." />}
-        {error && <ErrorMessage message={error} onRetry={loadCrops} />}
-
-        {!loading && !error && (
-          <div className="crop-tiles">
-            {popular.map((c, i) => (
-              // "tile-1" to "tile-6" are 6 soft colors in App.css. "i % 6" repeats them.
-              <Link key={c.name} to={cropLink(c.name)} className={`crop-tile tile-${(i % 6) + 1}`}>
-                {photos[c.name] ? (
-                  <img src={photos[c.name]} alt="" />
-                ) : (
-                  <span className="crop-tile-letter" aria-hidden="true">
-                    {c.name[0]}
-                  </span>
-                )}
-                <strong>{c.name}</strong>
-                {/* The price and its month, or a note when PSA's prices aren't available */}
-                <span>{c.latest ? `₱${formatPeso(c.latest.pricePerKg)} per kg · ${c.latest.month}` : "Price not available"}</span>
-              </Link>
-            ))}
-          </div>
-        )}
-        <p className="muted small">Prices: PSA OpenSTAT, monthly farmgate prices · Photos: Wikipedia</p>
-      </section>
-
-      {/* 3. How it works: 3 simple steps */}
-      <section className="home-section">
-        <div className="section-head">
-          <h2>How it works</h2>
-        </div>
+      {/* 2. How it works: 3 numbered steps. The numbers come from the <ol> list itself. */}
+      <section className="home-section" aria-labelledby="how-title">
+        <h2 id="how-title" className="section-title">
+          How it works
+        </h2>
         <ol className="steps">
           {STEPS.map((step) => (
             <li key={step.title} className="step">
@@ -154,6 +173,28 @@ function Home({ user }) {
             </li>
           ))}
         </ol>
+      </section>
+
+      {/* 3. Who it is for: farmers on the left, buyers on the right */}
+      <section className="home-section audience" aria-label="Who AgosUgnayan is for">
+        <div className="audience-col">
+          <p className="eyebrow">For farmers</p>
+          <h2>Sell at a price you can explain</h2>
+          <ul className="check-list">
+            <li>Post a crop in a minute. We show PSA's price beside yours.</li>
+            <li>Buyers call or text you directly. No middleman.</li>
+            <li>Accept or decline each order request.</li>
+          </ul>
+        </div>
+        <div className="audience-col">
+          <p className="eyebrow">For buyers</p>
+          <h2>Buy fresh crops near you</h2>
+          <ul className="check-list">
+            <li>Filter by crop, town and price per kilo.</li>
+            <li>See each farmer's town and number before you order.</li>
+            <li>Order from several farmers in one cart.</li>
+          </ul>
+        </div>
       </section>
     </div>
   );

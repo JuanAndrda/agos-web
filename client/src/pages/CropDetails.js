@@ -124,12 +124,13 @@ function CropDetails() {
       <Link to="/prices" className="back-link">
         ← Back to Market Prices
       </Link>
-      <div className="page-banner">
-        <h1>{cropName}</h1>
-        <p>
-          {crop.category} · Photo and description from Wikipedia, farmgate prices from PSA.
-        </p>
-      </div>
+      <header className="page-header">
+        <div>
+          <p className="eyebrow">{crop.category}</p>
+          <h1>{cropName}</h1>
+          <p>Photo and description from Wikipedia, farmgate prices from PSA.</p>
+        </div>
+      </header>
 
       <div className="details-grid">
         {/* About the crop, from Wikipedia */}

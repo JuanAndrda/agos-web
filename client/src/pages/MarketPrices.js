@@ -82,12 +82,17 @@ function MarketPrices() {
 
   return (
     <section>
-      {/* page-banner: the green box at the top of each page (App.css). The search sits inside it. */}
-      <div className="page-banner">
-        <h1>Market Prices</h1>
-        <p className="source-line">
-          Farmgate prices in Iloilo Province · Source: <strong>PSA OpenSTAT</strong>
-        </p>
+      {/* page-header: the title at the top of each page (App.css), the same on every page */}
+      <header className="page-header">
+        <div>
+          <h1>Market Prices</h1>
+          <p>
+            Monthly farmgate prices in Iloilo Province · Source: <strong>PSA OpenSTAT</strong>
+          </p>
+        </div>
+      </header>
+
+      <div className="toolbar">
         <SearchBar
           id="price-search"
           label="Search a crop"
