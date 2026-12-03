@@ -18,6 +18,7 @@ import Loading from "../components/Loading";
 import ErrorMessage from "../components/ErrorMessage";
 import FollowButton from "../components/FollowButton";
 import ListingCard from "../components/ListingCard";
+import Avatar from "../components/Avatar";
 
 function Following({ user, notify }) {
   const [farmers, setFarmers] = useState([]);
@@ -133,9 +134,7 @@ function Following({ user, notify }) {
             <ul className="farmer-follow-grid">
               {farmers.map((f) => (
                 <li key={f.farmerId} className="farmer-follow-card card">
-                  <span className="avatar avatar-lg" aria-hidden="true">
-                    {(f.farmerName || "?")[0].toUpperCase()}
-                  </span>
+                  <Avatar name={f.farmerName} photoUrl={f.farmerPhoto} size="xl" />
                   <Link to={`/farmers/${f.farmerId}`} className="seller-box-name">
                     {f.farmerName}
                   </Link>

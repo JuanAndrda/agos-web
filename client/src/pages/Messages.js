@@ -20,6 +20,7 @@ import Loading from "../components/Loading";
 import ErrorMessage from "../components/ErrorMessage";
 import ConfirmDialog from "../components/ConfirmDialog";
 import OfferForm from "../components/OfferForm";
+import Avatar from "../components/Avatar";
 
 // "2026-12-03T05:30:00.000Z" -> "1:30 PM" today, or "Dec 2" on an older day
 function messageTime(text) {
@@ -249,9 +250,7 @@ function Messages({ user, notify }) {
           return (
           <li key={c.id}>
             <Link to={`/messages/${c.otherId}`} className={c.otherId === otherId ? "inbox-item active" : "inbox-item"} aria-current={c.otherId === otherId ? "page" : undefined}>
-              <span className="avatar" aria-hidden="true">
-                {(c.otherName || "?")[0].toUpperCase()}
-              </span>
+              <Avatar name={c.otherName} photoUrl={c.otherPhoto} />
               <span className="inbox-text">
                 <span className="inbox-name">
                   {c.otherName} <span className="role-badge">{c.otherRole === "farmer" ? "Farmer" : "Buyer"}</span>
@@ -306,9 +305,7 @@ function Messages({ user, notify }) {
           <Link to="/messages" className="chat-back" aria-label="All conversations">
             ←
           </Link>
-          <span className="avatar" aria-hidden="true">
-            {(chat.other.name || "?")[0].toUpperCase()}
-          </span>
+          <Avatar name={chat.other.name} photoUrl={chat.other.photoUrl} />
           <div className="chat-head-text">
             {chat.other.role === "farmer" ? (
               <Link to={`/farmers/${chat.other.id}`} className="chat-name">

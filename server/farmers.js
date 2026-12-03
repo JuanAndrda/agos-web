@@ -17,6 +17,7 @@ import { requireLogin, requireBuyer, getProfile } from "./auth.js";
 import { toJson as listingToJson } from "./listings.js";
 import { tellPages } from "./live.js";
 import { notify } from "./notifications.js";
+import { personInfo, userPhotoUrl } from "./profile.js";
 
 const router = express.Router();
 
@@ -63,10 +64,12 @@ router.get("/following/list", requireLogin, requireBuyer, async (req, res) => {
     const farmers = await Promise.all(
       follows.docs.map(async (doc) => {
         const follow = doc.data();
-        const listings = await listingsForSale(follow.farmerId);
+        // The farmer's listings and their name + profile picture, at the same time
+        const [listings, person] = await Promise.all([listingsForSale(follow.farmerId), personInfo(follow.farmerId)]);
         return {
           farmerId: follow.farmerId,
-          farmerName: follow.farmerName,
+          farmerName: person.name || follow.farmerName,
+          farmerPhoto: person.photoUrl, // Dec 3: the profile picture's address, or null
           followedAt: follow.createdAt ? follow.createdAt.toDate().toISOString() : null,
           listingCount: listings.length,
           towns: [...new Set(listings.map((l) => l.town))], // each town once
@@ -103,6 +106,7 @@ router.get("/:id", requireLogin, async (req, res) => {
     res.status(200).json({
       id: req.params.id,
       name: farmer.name,
+      photoUrl: userPhotoUrl(req.params.id, farmer.photoVersion), // Dec 3: profile picture, or null
       towns: [...new Set(listings.map((l) => l.town))],
       followerCount: followers.size,
       // Completed orders = sales that really happened (both sides agreed and it was picked up)

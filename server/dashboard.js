@@ -11,6 +11,7 @@ import { requireLogin } from "./auth.js";
 import { toJson as listingToJson } from "./listings.js";
 import { cleanCropName } from "./crops.js";
 import { photoUrl } from "./photos.js";
+import { personInfo } from "./profile.js";
 
 const router = express.Router();
 
@@ -138,6 +139,14 @@ async function buyerDashboard(user) {
     }
   }
 
+  // Dec 3: the 6 farmers shown on the dashboard get their current name and profile picture
+  const shownFollowed = await Promise.all(
+    followed.slice(0, 6).map(async (f) => {
+      const person = await personInfo(f.farmerId);
+      return { ...f, farmerName: person.name || f.farmerName, farmerPhoto: person.photoUrl };
+    })
+  );
+
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Manila" });
   const myRequests = requestsSnap.docs.map((doc) => ({ id: doc.id, ...doc.data(), createdAt: doc.data().createdAt ? doc.data().createdAt.toDate().toISOString() : null }));
   const openMine = newestFirst(myRequests.filter((r) => r.status === "open" && !(r.neededBy && r.neededBy < today)));
@@ -159,7 +168,7 @@ async function buyerDashboard(user) {
       unreadMessages: unread,
     },
     recentOrders: orders.slice(0, 5),
-    following: followed.slice(0, 6),
+    following: shownFollowed,
     newFromFollowed: newFromFollowed,
     myOpenRequests: openMine.slice(0, 4),
   };

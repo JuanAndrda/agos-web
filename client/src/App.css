@@ -4618,3 +4618,206 @@ select,
 [contenteditable="true"] {
   caret-color: auto;
 }
+
+/* =========================================================
+   Dec 3: profile pictures, Edit profile, icon buttons on Orders
+   ========================================================= */
+/* A profile picture inside the round avatar fills the circle */
+.avatar {
+  overflow: hidden;
+}
+.avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.avatar-xxl {
+  width: 120px;
+  height: 120px;
+  font-size: 2.4rem;
+}
+/* Dashboard "Farmers you follow": the picture next to the name */
+.dash-person {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.dash-person span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- Edit profile page ---- */
+.profile-edit {
+  max-width: 560px;
+  padding: 28px;
+}
+.profile-edit-photo {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  margin-bottom: 24px;
+}
+.profile-edit-photo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.profile-edit-photo-actions .help {
+  flex-basis: 100%;
+}
+.profile-edit-photo-actions label.btn {
+  cursor: pointer;
+}
+/* The file input is hidden, so its button-label shows the keyboard focus instead */
+.profile-edit-photo-actions input:focus-visible + label {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.profile-edit-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 4px 0 20px;
+  padding: 14px 16px;
+  background: var(--surface-2);
+  border-radius: var(--radius);
+}
+.profile-edit-facts dt {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.profile-edit-facts dd {
+  margin: 2px 0 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 520px) {
+  .profile-edit {
+    padding: 20px 16px;
+  }
+  .profile-edit-photo {
+    flex-direction: column;
+    text-align: center;
+  }
+  .profile-edit-photo-actions {
+    justify-content: center;
+  }
+  .profile-edit-facts {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---- Orders: icon buttons with a label that pops up on hover (Orders.js, ActionIcon) ---- */
+.icon-action {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink-2);
+  cursor: pointer;
+  text-decoration: none;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+.icon-action:hover:not(:disabled) {
+  background: var(--brand-soft);
+  border-color: var(--brand-line);
+  color: var(--brand-strong);
+}
+.icon-action.icon-primary {
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
+}
+.icon-action.icon-primary:hover:not(:disabled) {
+  background: var(--brand-strong);
+  border-color: var(--brand-strong);
+  color: #fff;
+}
+.icon-action.icon-danger {
+  color: var(--red);
+}
+.icon-action.icon-danger:hover:not(:disabled) {
+  background: var(--red-soft);
+  border-color: #f1c4c0;
+  color: var(--red);
+}
+.icon-action:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.icon-action:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+/* The pop-up label: the text comes from the data-tip attribute */
+.icon-action::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  z-index: 30;
+  padding: 5px 9px;
+  border-radius: 6px;
+  background: var(--ink);
+  color: #fff;
+  font-size: 0.78rem;
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, 4px);
+  transition: opacity 0.12s, transform 0.12s;
+}
+.icon-action:hover::after,
+.icon-action:focus-visible::after {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+/* The last icon is at the right edge, so its label opens to the left instead of the middle */
+.order-actions .icon-action:last-child::after {
+  left: auto;
+  right: 0;
+  transform: translate(0, 4px);
+}
+.order-actions .icon-action:last-child:hover::after,
+.order-actions .icon-action:last-child:focus-visible::after {
+  transform: translate(0, 0);
+}
+/* The icons need less room than the old word buttons, so the buttons column is narrower */
+@media (min-width: 921px) {
+  .order-head,
+  .order-row {
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1.4fr) 100px 170px 150px;
+  }
+}
+@media (max-width: 920px) {
+  /* Under the row on smaller screens: the icons stay on the left, a little bigger for fingers */
+  .order-actions .icon-action {
+    width: 42px;
+    height: 42px;
+  }
+  .order-actions .icon-action:last-child::after {
+    left: 50%;
+    right: auto;
+    transform: translate(-50%, 4px);
+  }
+  .order-actions .icon-action:first-child::after {
+    left: 0;
+    transform: translate(0, 4px);
+  }
+  .order-actions .icon-action:first-child:hover::after,
+  .order-actions .icon-action:first-child:focus-visible::after {
+    transform: translate(0, 0);
+  }
+}

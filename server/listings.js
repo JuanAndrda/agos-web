@@ -8,12 +8,13 @@
 import express from "express";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "./firebaseAdmin.js";
-import { requireLogin, requireFarmer, requireBuyer } from "./auth.js";
+import { requireLogin, requireFarmer, requireBuyer, getProfile } from "./auth.js";
 import { findCrop, cleanCropName } from "./crops.js";
 import { readPageQuery, paginate } from "./paginate.js";
 import { tellPages } from "./live.js";
 import { notify, peso, itemName } from "./notifications.js";
 import { checkPhoto, checkThumb, photoUrl } from "./photos.js";
+import { userPhotoUrl } from "./profile.js";
 
 // NOTIFICATIONS for the buyers who follow this farmer or this one listing:
 //   "new"     a new crop      -> the farmer's followers
@@ -377,8 +378,16 @@ router.get("/:id", requireLogin, async (req, res) => {
     // The same privacy rule as the Marketplace: only the owner gets the phone number
     if (listing.ownerId !== req.user.uid) delete listing.contactNumber;
 
-    // More from this farmer: their other listings that are still for sale, newest first
-    const others = await adminDb.collection("listings").where("ownerId", "==", listing.ownerId).get();
+    // More from this farmer: their other listings that are still for sale, newest first.
+    // Dec 3: also the farmer's profile (getProfile keeps it 5 minutes) for their name and picture.
+    const [others, owner] = await Promise.all([
+      adminDb.collection("listings").where("ownerId", "==", listing.ownerId).get(),
+      getProfile(listing.ownerId),
+    ]);
+    if (owner) {
+      listing.ownerName = owner.name || listing.ownerName;
+      listing.ownerPhoto = userPhotoUrl(listing.ownerId, owner.photoVersion); // the picture, or null
+    }
     const more = others.docs
       .map(toJson)
       .filter((l) => l.id !== listing.id && l.status === "available")

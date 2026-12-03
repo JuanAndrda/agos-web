@@ -1118,3 +1118,50 @@ Tests (local emulators): 20 new API checks (follow a listing, price and restock 
 - **No blinking cursor on plain text.** Some browsers show a text cursor wherever you click (Chrome and Edge "caret browsing"). `body { caret-color: transparent; }` in App.css hides it on all text, and `input, textarea, select { caret-color: auto; }` gives the typing boxes their cursor back.
 - **Description label.** On a listing's page the farmer's notes now sit under a small "DESCRIPTION" label (the same style as Available, Town, Harvest, Posted), instead of in quotes.
 - **No "X kg in your cart." line** under Add to cart. After a click, the short "Added 2 kg to your cart." message still shows, and the cart icon's number shows what is in the cart.
+
+## 26. Profile pictures, Edit profile, and icon buttons on Orders (Dec 3)
+
+Juan's list: the buyer's "Farmers you follow" on the dashboard gets profile pictures, a new **Edit profile** page (picture and username), and the Orders buttons become icons that say what they do when you hover over them.
+
+### Edit profile (`pages/EditProfile.js`, address `/profile`)
+
+- Open it from the account menu (your picture or initials, top right) > **Edit profile**. A farmer also has an **Edit profile** button on their own public profile.
+- **Picture:** "Choose picture" opens the file picker. `makeProfilePhoto()` in `services/photoService.js` cuts the middle **square** out of the photo (avatars are round) and makes it 320 x 320 px, JPEG: about 20-40 KB. "Remove picture" goes back to the initials.
+- **Username:** the name others see, 2 to 60 characters (the same limit as Register).
+- Email and Farmer/Buyer are shown but can't be changed here (the role never changes, see firestore.rules).
+- "Save changes" sends ONE request with only what changed, then `refreshUser()` (App.js) reads the profile again so the top bar shows the new picture and name at once.
+
+### The API (`server/profile.js`)
+
+```
+GET   /api/profile            -> my name, email, role and photoUrl                 (logged in)
+PATCH /api/profile            -> { name } and/or { photo: dataURL } or { photo: null }  (logged in)
+GET   /api/users/:id/photo    -> the picture itself (public, like listing photos)
+```
+
+- Errors: 400 "Your username must be 2 to 60 characters.", 400 for a wrong or too-big picture (over 150 KB), 400 "There is nothing to change.", 401 without a login.
+- The picture is saved like the listing photos: in its own collection **`userPhotos/<uid>`** (server-only in firestore.rules). `users/<uid>` only keeps **`photoVersion`**, a number that changes with every new picture, so the address `/api/users/<uid>/photo?v=<version>` changes too and the browser can keep (cache) each picture.
+- **A new name shows everywhere.** The name is copied into other documents (a listing's `ownerName`, an order's `buyerName`/`farmerName`, a request's `buyerName`, the follows, and each chat's `names`). `renameEverywhere()` finds those documents and writes the new name in groups of 400 (a Firestore batch allows 500). `forgetProfile()` (auth.js) clears the 5-minute memory of the old profile.
+
+### The pictures on the avatars (`components/Avatar.js`)
+
+- One small component for every round avatar: it shows the picture when there is one, and the initials (like "AR") when there isn't, or if the picture can't load.
+- The server now sends the picture's address with the people it lists: `farmerPhoto` (dashboard "Farmers you follow", Following page), `photoUrl` (farmer profile), `ownerPhoto` (listing page seller box), `otherPhoto` and `other.photoUrl` (Messages). The top bar uses your own picture.
+
+### Orders: icon buttons with hover labels (`pages/Orders.js`, `ActionIcon`)
+
+| Icon | Means | Who |
+|---|---|---|
+| ✓ (green) | Accept | Farmer, waiting orders |
+| ✕ (red) | Decline | Farmer, waiting orders |
+| ✓ in a circle (green) | Mark as completed | Farmer, accepted orders |
+| ⊘ (red) | Cancel order | Both |
+| ✎ pencil | Change kilos | Buyer, waiting orders |
+| 💬 bubble | Message the buyer/farmer | Both |
+| eye with a line / eye | Hide from my list / Show again | Finished orders |
+
+- The short label pops up above the icon when you **hover** over it or reach it with the **Tab** key. It is pure CSS: the label text sits in a `data-tip` attribute, and `.icon-action::after { content: attr(data-tip) }` draws it, hidden until `:hover` or `:focus-visible`.
+- Each icon also has an `aria-label` with the full meaning, like "Accept Ana Reyes's Tomato order", for screen readers.
+- Pressing an icon does the same as the old button (Accept and the others still open their "Are you sure?" box). The buttons column is narrower now (150 px), so the other columns get more room.
+
+Tests (local emulators): 25 new API checks (errors, picture saved and served, name copied into listings/orders/follows/requests/chats, remove picture, role can't change) and 71 new screen checks on a laptop and a phone.

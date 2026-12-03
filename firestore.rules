@@ -58,5 +58,12 @@ service cloud.firestore {
     match /chats/{document=**} {
       allow read, write: if false;
     }
+
+    // userPhotos (Dec 3): profile pictures. Only our server reads and writes them (server/profile.js);
+    // the browser gets a picture through GET /api/users/:id/photo. (Without this block the
+    // database already says no, because anything not listed here is blocked.)
+    match /userPhotos/{userId} {
+      allow read, write: if false;
+    }
   }
 }

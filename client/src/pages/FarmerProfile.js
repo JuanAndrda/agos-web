@@ -13,6 +13,7 @@ import Loading from "../components/Loading";
 import ErrorMessage from "../components/ErrorMessage";
 import ListingCard from "../components/ListingCard";
 import FollowButton from "../components/FollowButton";
+import Avatar from "../components/Avatar";
 
 function FarmerProfile({ user, cart, setCart, notify }) {
   const { id } = useParams(); // the farmer's ID from the address /farmers/<id>
@@ -86,9 +87,7 @@ function FarmerProfile({ user, cart, setCart, notify }) {
       </Link>
 
       <div className="profile-head card">
-        <span className="avatar avatar-xl" aria-hidden="true">
-          {(farmer.name || "?")[0].toUpperCase()}
-        </span>
+        <Avatar name={farmer.name} photoUrl={farmer.photoUrl} size="xl" />
         <div className="profile-head-text">
           <p className="eyebrow">Farmer</p>
           <h1>{farmer.name}</h1>
@@ -103,7 +102,14 @@ function FarmerProfile({ user, cart, setCart, notify }) {
               </Link>
             </>
           )}
-          {isMe && <span className="muted small">This is how buyers see your profile.</span>}
+          {isMe && (
+            <>
+              <span className="muted small">This is how buyers see your profile.</span>
+              <Link to="/profile" className="btn btn-secondary">
+                Edit profile
+              </Link>
+            </>
+          )}
         </div>
 
         {/* 4 numbers. Each one has a label in words, so the number is never left unexplained. */}

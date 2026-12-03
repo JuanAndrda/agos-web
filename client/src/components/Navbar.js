@@ -21,6 +21,7 @@ import ConfirmDialog from "./ConfirmDialog";
 import { getUnreadCount } from "../services/messagesService";
 import { listenForChanges } from "../services/liveService";
 import NotificationBell from "./NotificationBell";
+import Avatar from "./Avatar";
 
 // The small line drawings, made with SVG. Each icon is a list of SVG shapes drawn with the
 // same pen (stroke) settings.
@@ -42,16 +43,6 @@ export const PAGES = [
   { to: "/requests", label: "Requests", short: "Requests", roles: ["buyer"], icon: <path d="M9 4h6l1 2h3v15H5V6h3zM9 12h6M9 16h4" /> },
   { to: "/orders", label: "Orders", short: "Orders", roles: ["farmer", "buyer"], icon: <path d="M21 8l-9-5-9 5 9 5zM3 8v8l9 5 9-5V8M12 13v8" /> },
 ];
-
-// "Ana Reyes" -> "AR", for the round avatar. One-word names give one letter.
-function initials(name) {
-  return name
-    .split(" ")
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((word) => word[0].toUpperCase())
-    .join("");
-}
 
 // user, cart and notify are props from App.js (through MainLayout.js)
 function Navbar({ user, cart, notify }) {
@@ -192,9 +183,7 @@ function Navbar({ user, cart, notify }) {
                   title={shownName}
                   onClick={() => setMenuOpen((open) => !open)}
                 >
-                  <span className="avatar" aria-hidden="true">
-                    {initials(shownName)}
-                  </span>
+                  <Avatar name={shownName} photoUrl={user.photoUrl} />
                   <Icon size={16}>
                     <path d="M6 9l6 6 6-6" />
                   </Icon>
@@ -206,6 +195,9 @@ function Navbar({ user, cart, notify }) {
                       {user.email && user.email !== shownName && <span className="muted small">{user.email}</span>}
                       {user.role && <span className="role-badge">{user.role === "farmer" ? "Farmer" : "Buyer"}</span>}
                     </div>
+                    <Link to="/profile" className="account-menu-item">
+                      Edit profile
+                    </Link>
                     <Link to="/notifications" className="account-menu-item">
                       All notifications
                     </Link>

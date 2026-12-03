@@ -75,3 +75,28 @@ export function makeThumbnail(dataUrl) {
     img.src = dataUrl;
   });
 }
+
+// Dec 3 (Edit profile): a PROFILE PICTURE. It cuts the middle SQUARE out of the photo (avatars are
+// round, so a square fits best) and makes it 320 x 320 px, JPEG quality 0.8: usually 20-40 KB.
+export async function makeProfilePhoto(file) {
+  if (!TYPES.includes(file.type)) {
+    throw new Error("Please choose a JPG, PNG or WebP picture.");
+  }
+  if (file.size > MAX_FILE) {
+    throw new Error("This picture is bigger than 5 MB. Please choose a smaller one.");
+  }
+  const img = await loadImage(file);
+  const side = Math.min(img.width, img.height); // the biggest square that fits
+  const sx = Math.round((img.width - side) / 2); // start from the middle
+  const sy = Math.round((img.height - side) / 2);
+  const SIZE = 320;
+  const canvas = document.createElement("canvas");
+  canvas.width = SIZE;
+  canvas.height = SIZE;
+  const context = canvas.getContext("2d");
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, SIZE, SIZE);
+  // drawImage(picture, from x, from y, from width, from height, to x, to y, to width, to height)
+  context.drawImage(img, sx, sy, side, side, 0, 0, SIZE, SIZE);
+  return canvas.toDataURL("image/jpeg", 0.8);
+}

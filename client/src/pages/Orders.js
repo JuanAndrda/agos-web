@@ -58,6 +58,58 @@ function formatDay(text) {
 // person's name and contact. On a phone App.css stacks the columns, and the small labels show.
 // Dec 3: a small crop picture on the left of each order (CropThumb.js): the farmer's own photo
 // of the listing, else the crop's Wikipedia photo ("cropPhoto"), else the crop's first letter.
+// Dec 3 (Juan's ask): the order buttons are ICONS. Each one has:
+//   - aria-label: the full meaning, read out by screen readers (like "Accept Ana's Tomato order")
+//   - data-tip: a short name that pops up when you hover over the icon or reach it with the Tab key
+//     (the CSS in App.css, ".icon-action::after", shows it)
+// With "to" it is a link (Message); without it, a button.
+const ICONS = {
+  accept: <path d="M5 12.5l4.5 4.5L19 7.5" />,
+  decline: <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" />,
+  complete: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M8 12.5l2.8 2.8L16.5 9.5" />
+    </>
+  ),
+  cancel: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M5.7 5.7l12.6 12.6" />
+    </>
+  ),
+  kilos: <path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" />,
+  message: <path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.4A8 8 0 1 1 20 12z" />,
+  hide: <path d="M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.2A9.5 9.5 0 0 1 12 5c6 0 9.5 7 9.5 7a16 16 0 0 1-2.6 3.5M6.2 6.2C3.8 7.9 2.5 12 2.5 12s3.5 7 9.5 7a9.4 9.4 0 0 0 4.9-1.3" />,
+  unhide: (
+    <>
+      <path d="M2.5 12S6 5 12 5s9.5 7 9.5 7-3.5 7-9.5 7S2.5 12 2.5 12z" />
+      <circle cx="12" cy="12" r="3" />
+    </>
+  ),
+};
+
+function ActionIcon({ icon, tip, label, variant = "", to, onClick, disabled }) {
+  const className = variant ? `icon-action icon-${variant}` : "icon-action";
+  const picture = (
+    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      {ICONS[icon]}
+    </svg>
+  );
+  if (to) {
+    return (
+      <Link to={to} className={className} aria-label={label || tip} data-tip={tip}>
+        {picture}
+      </Link>
+    );
+  }
+  return (
+    <button type="button" className={className} aria-label={label || tip} data-tip={tip} disabled={disabled} onClick={onClick}>
+      {picture}
+    </button>
+  );
+}
+
 function OrderRow({ order, partyLabel, who, cropPhoto, children }) {
   return (
     <li className="order-row">
@@ -463,15 +515,13 @@ function Orders({ user, notify }) {
   function hideButton(order) {
     if (!FINISHED.includes(order.status)) return null;
     return (
-      <button
-        type="button"
-        className="btn btn-ghost"
+      <ActionIcon
+        icon={showHidden ? "unhide" : "hide"}
+        tip={showHidden ? "Show in my list again" : "Hide from my list"}
+        label={`${showHidden ? "Unhide" : "Hide"} the ${order.crop} order`}
         disabled={busyId === order.id}
         onClick={() => changeHidden(order, !showHidden)}
-        aria-label={`${showHidden ? "Unhide" : "Hide"} the ${order.crop} order`}
-      >
-        {showHidden ? "Unhide" : "Hide"}
-      </button>
+      />
     );
   }
 
@@ -619,12 +669,8 @@ function Orders({ user, notify }) {
                   >
                     {order.status === "pending" && (
                       <>
-                        <button type="button" className="btn btn-primary" disabled={busyId === order.id} onClick={() => askAccept(order)}>
-                          Accept
-                        </button>
-                        <button type="button" className="btn btn-danger" disabled={busyId === order.id} onClick={() => askDecline(order)}>
-                          Decline
-                        </button>
+                        <ActionIcon icon="accept" variant="primary" tip="Accept" label={`Accept ${order.buyerName}'s ${order.crop} order`} disabled={busyId === order.id} onClick={() => askAccept(order)} />
+                        <ActionIcon icon="decline" variant="danger" tip="Decline" label={`Decline ${order.buyerName}'s ${order.crop} order`} disabled={busyId === order.id} onClick={() => askDecline(order)} />
                       </>
                     )}
                     {/* An accepted order can't be declined anymore. When the buyer has picked up and paid,
@@ -632,17 +678,11 @@ function Orders({ user, notify }) {
                         reason and whether to put the kilos back on the listing. */}
                     {order.status === "accepted" && (
                       <>
-                        <button type="button" className="btn btn-primary" disabled={busyId === order.id} onClick={() => askComplete(order)}>
-                          Mark as completed
-                        </button>
-                        <button type="button" className="btn btn-ghost btn-danger-text" disabled={busyId === order.id} onClick={() => askFarmerCancel(order)}>
-                          Cancel order
-                        </button>
+                        <ActionIcon icon="complete" variant="primary" tip="Mark as completed" label={`Mark ${order.buyerName}'s ${order.crop} order as completed`} disabled={busyId === order.id} onClick={() => askComplete(order)} />
+                        <ActionIcon icon="cancel" variant="danger" tip="Cancel order" label={`Cancel ${order.buyerName}'s ${order.crop} order`} disabled={busyId === order.id} onClick={() => askFarmerCancel(order)} />
                       </>
                     )}
-                    <Link to={`/messages/${order.buyerId}`} className="btn btn-ghost">
-                      Message
-                    </Link>
+                    <ActionIcon icon="message" tip={`Message ${order.buyerName}`} to={`/messages/${order.buyerId}`} />
                     {hideButton(order)}
                   </OrderRow>
                 ) : (
@@ -665,18 +705,12 @@ function Orders({ user, notify }) {
                     }
                   >
                     {order.status === "pending" && (
-                      <button type="button" className="btn btn-secondary" disabled={busyId === order.id} onClick={() => askKilos(order)}>
-                        Change kilos
-                      </button>
+                      <ActionIcon icon="kilos" tip="Change kilos" label={`Change the kilos of your ${order.crop} order`} disabled={busyId === order.id} onClick={() => askKilos(order)} />
                     )}
                     {(order.status === "pending" || order.status === "accepted") && (
-                      <button type="button" className="btn btn-danger" disabled={busyId === order.id} onClick={() => askCancel(order)}>
-                        Cancel order
-                      </button>
+                      <ActionIcon icon="cancel" variant="danger" tip="Cancel order" label={`Cancel your ${order.crop} order`} disabled={busyId === order.id} onClick={() => askCancel(order)} />
                     )}
-                    <Link to={`/messages/${order.farmerId}`} className="btn btn-ghost">
-                      Message
-                    </Link>
+                    <ActionIcon icon="message" tip={`Message ${order.farmerName}`} to={`/messages/${order.farmerId}`} />
                     {hideButton(order)}
                   </OrderRow>
                 )

@@ -20,6 +20,7 @@ import CropThumb from "../components/CropThumb";
 import { getCropPhotos } from "../services/wikipediaService";
 import { getCrops } from "../services/cropsService";
 import ErrorMessage from "../components/ErrorMessage";
+import Avatar from "../components/Avatar";
 
 const STATUS_TEXT = {
   pending: "Waiting",
@@ -263,8 +264,10 @@ function BuyerDashboard({ data, photos, psa }) {
             <ul className="dash-list">
               {data.following.map((f) => (
                 <li key={f.farmerId} className="dash-row">
-                  <Link to={`/farmers/${f.farmerId}`} className="dash-row-title">
-                    {f.farmerName}
+                  {/* Dec 3: the farmer's profile picture (or initials) next to the name */}
+                  <Link to={`/farmers/${f.farmerId}`} className="dash-row-title dash-person">
+                    <Avatar name={f.farmerName} photoUrl={f.farmerPhoto} />
+                    <span>{f.farmerName}</span>
                   </Link>
                   <span className="muted small">{f.listingCount || 0} for sale</span>
                 </li>

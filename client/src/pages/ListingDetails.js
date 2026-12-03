@@ -21,6 +21,7 @@ import ErrorMessage from "../components/ErrorMessage";
 import ListingCard from "../components/ListingCard";
 import AddToCart from "../components/AddToCart";
 import FollowButton from "../components/FollowButton";
+import Avatar from "../components/Avatar";
 
 // "2026-11-18" -> "Nov 18, 2026"
 function formatDate(text) {
@@ -200,9 +201,7 @@ function ListingDetails({ user, cart, setCart, notify }) {
 
           {/* The seller box */}
           <div className="seller-box">
-            <span className="avatar avatar-lg" aria-hidden="true">
-              {(listing.ownerName || "?")[0].toUpperCase()}
-            </span>
+            <Avatar name={listing.ownerName} photoUrl={listing.ownerPhoto} size="lg" />
             <div className="seller-box-text">
               <span className="muted small">Sold by</span>
               <Link to={`/farmers/${listing.ownerId}`} className="seller-box-name">

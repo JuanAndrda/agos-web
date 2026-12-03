@@ -15,8 +15,14 @@ export async function getProfile(uid) {
   if (kept && Date.now() - kept.at < FIVE_MINUTES) return kept.profile;
   const doc = await adminDb.collection("users").doc(uid).get();
   if (!doc.exists) return null; // not kept: a brand-new account may save its profile a moment later
-  profiles[uid] = { profile: doc.data(), at: Date.now() }; // { name, email, role }
+  profiles[uid] = { profile: doc.data(), at: Date.now() }; // { name, email, role, photoVersion }
   return doc.data();
+}
+
+// Dec 3 (Edit profile): after someone changes their name or picture, forget the kept copy, so
+// the next request reads the new one (profile.js calls this).
+export function forgetProfile(uid) {
+  delete profiles[uid];
 }
 
 // Is this person logged in?

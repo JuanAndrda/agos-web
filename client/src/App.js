@@ -10,6 +10,7 @@ import { onAuthStateChanged } from "firebase/auth";
 import "./App.css";
 import { auth, firebaseReady } from "./firebase";
 import { getProfile } from "./services/authService";
+import { userPhotoUrl } from "./services/profileService";
 import MainLayout from "./layouts/MainLayout";
 import ProtectedRoute from "./components/ProtectedRoute";
 import Home from "./pages/Home";
@@ -30,6 +31,7 @@ import Demand from "./pages/Demand";
 import Messages from "./pages/Messages";
 import NotFound from "./pages/NotFound";
 import Notifications from "./pages/Notifications";
+import EditProfile from "./pages/EditProfile";
 import Loading from "./components/Loading";
 
 // The cart is saved in the browser's localStorage, one cart per person: "agos-cart-<their uid>".
@@ -48,7 +50,7 @@ function loadSavedCart(uid) {
 }
 
 function App() {
-  const [user, setUser] = useState(null); // null = nobody is logged in. Else { uid, email, name, role }
+  const [user, setUser] = useState(null); // null = nobody is logged in. Else { uid, email, name, role, photoUrl }
   const [checkingLogin, setCheckingLogin] = useState(true); // true until Firebase tells us who it is
   // The buyer's cart. Each item: { listing: { id, crop, pricePerKg, ... }, quantityKg: 5 }
   // It lives here in React state, and a copy is saved in localStorage (see the useEffect below).
@@ -73,6 +75,8 @@ function App() {
       email: firebaseUser.email,
       name: profile ? profile.name : "",
       role: profile ? profile.role : "",
+      // Dec 3: the profile picture's address, or null (the avatar then shows the initials)
+      photoUrl: profile ? userPhotoUrl(firebaseUser.uid, profile.photoVersion) : null,
     });
   }
 
@@ -250,6 +254,15 @@ function App() {
             element={
               <ProtectedRoute user={user} checkingLogin={checkingLogin}>
                 <Notifications user={user} />
+              </ProtectedRoute>
+            }
+          />
+          {/* Dec 3: Edit profile, the picture and the username (farmers and buyers) */}
+          <Route
+            path="/profile"
+            element={
+              <ProtectedRoute user={user} checkingLogin={checkingLogin}>
+                <EditProfile user={user} refreshUser={refreshUser} notify={notify} />
               </ProtectedRoute>
             }
           />

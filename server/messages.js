@@ -34,6 +34,7 @@ import { requireLogin, requireFarmer, getProfile } from "./auth.js";
 import { cleanCropName } from "./crops.js";
 import { tellPages } from "./live.js";
 import { notify, peso, soldOutNote, itemName } from "./notifications.js";
+import { personInfo, userPhotoUrl } from "./profile.js";
 
 const router = express.Router();
 const MAX_TEXT = 1000; // the longest message, in characters
@@ -51,7 +52,7 @@ async function findChat(me, otherId) {
   if (otherId === me.uid) return { status: 400, error: "You can't send a message to yourself." }; // 400
   const profile = await getProfile(otherId); // kept in memory for 5 minutes (auth.js)
   if (!profile) return { status: 404, error: "We couldn't find this person." }; // 404
-  const other = { id: otherId, name: profile.name || "", role: profile.role };
+  const other = { id: otherId, name: profile.name || "", role: profile.role, photoUrl: userPhotoUrl(otherId, profile.photoVersion) };
   const roles = [me.role, other.role].sort().join("+"); // "buyer+farmer" when it is one of each
   if (roles !== "buyer+farmer") {
     return { status: 400, error: "Messages are between a buyer and a farmer." }; // 400
@@ -138,6 +139,13 @@ router.get("/", requireLogin, async (req, res) => {
         unread: (data.unread && data.unread[req.user.uid]) || 0,
       };
     });
+    // Dec 3: each person's profile picture for the avatar (getProfile keeps profiles 5 minutes,
+    // and Promise.all reads them all at the same time)
+    await Promise.all(
+      chats.map(async (c) => {
+        c.otherPhoto = (await personInfo(c.otherId)).photoUrl;
+      })
+    );
     chats.sort((a, b) => (b.lastAt || "").localeCompare(a.lastAt || ""));
     res.status(200).json(chats); // 200 OK
   } catch (error) {
