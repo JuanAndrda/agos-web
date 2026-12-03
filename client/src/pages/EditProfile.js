@@ -95,7 +95,7 @@ function EditProfile({ user, refreshUser, notify }) {
                 Remove picture
               </button>
             )}
-            <p className="help">JPG, PNG or WebP, up to 5 MB. We cut it into a square.</p>
+            <p className="help">JPG, PNG or WebP format up to 5 MB.</p>
           </div>
         </div>
 
