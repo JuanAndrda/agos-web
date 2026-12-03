@@ -938,4 +938,6 @@ A small square picture beside each order (Orders page and Dashboard) and each bu
 
 If a picture can't load (for example, the listing was deleted), `onError` moves to the next choice, so a broken picture never shows.
 
+**Server location (vercel.json):** `"regions": ["sin1"]` runs our Express server in Singapore instead of the USA. Before, one small database read took about 260 ms because the server was far from our Firestore database; Singapore is close to the database and to our users in Iloilo.
+
 Tests (local emulators): 96 API checks and 136 screen checks at 1366, 1024, 390 and 360 px wide, all passing.
