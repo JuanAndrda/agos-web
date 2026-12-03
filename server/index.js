@@ -17,6 +17,7 @@ import farmersRouter from "./farmers.js";
 import requestsRouter from "./requests.js";
 import messagesRouter from "./messages.js";
 import dashboardRouter from "./dashboard.js";
+import notificationsRouter from "./notifications.js";
 
 const app = express();
 app.use(cors()); // lets our React app (a different port) call this server
@@ -212,6 +213,7 @@ app.use("/api/farmers", farmersRouter); // see farmers.js
 app.use("/api/requests", requestsRouter); // see requests.js
 app.use("/api/messages", messagesRouter); // see messages.js
 app.use("/api/dashboard", dashboardRouter); // see dashboard.js
+app.use("/api/notifications", notificationsRouter); // the bell, see notifications.js
 
 // Any other address: answer with 404 Not Found (as JSON, not an HTML page)
 app.use((req, res) => {

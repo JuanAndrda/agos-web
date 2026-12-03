@@ -15,6 +15,7 @@ import { adminDb } from "./firebaseAdmin.js";
 import { requireLogin, requireBuyer } from "./auth.js";
 import { findCrop } from "./crops.js";
 import { tellPages } from "./live.js";
+import { notify, peso } from "./notifications.js";
 
 const router = express.Router();
 
@@ -165,6 +166,22 @@ router.post("/", requireLogin, requireBuyer, async (req, res) => {
       createdAt: FieldValue.serverTimestamp(),
     });
     await tellRequestPages(req.user.uid);
+    // NOTIFICATIONS: the farmers who have this crop for sale right now hear about the request
+    // (only them, so farmers don't get requests for crops they don't grow)
+    // (.catch: if this search fails, the request is still posted, just without notifications)
+    const sellers = await adminDb.collection("listings").where("crop", "==", request.crop).get().catch(() => ({ docs: [] }));
+    const farmerIds = new Set(sellers.docs.filter((doc) => doc.data().status === "available").map((doc) => doc.data().ownerId));
+    const price = request.maxPricePerKg ? `, up to ${peso(request.maxPricePerKg)}/kg` : "";
+    await notify(
+      [...farmerIds].map((farmerId) => ({
+        userId: farmerId,
+        key: `request_${ref.id}`,
+        type: "request",
+        title: "A buyer needs your crop",
+        text: `${req.user.name || "A buyer"} needs ${request.quantityKg} kg ${request.crop} in ${request.town}${price}. Send them an offer.`,
+        link: "/demand",
+      }))
+    );
     res.status(201).json(toJson(await ref.get())); // 201 Created
   } catch (error) {
     console.error(error);

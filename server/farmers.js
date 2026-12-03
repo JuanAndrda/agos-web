@@ -16,6 +16,7 @@ import { adminDb } from "./firebaseAdmin.js";
 import { requireLogin, requireBuyer, getProfile } from "./auth.js";
 import { toJson as listingToJson } from "./listings.js";
 import { tellPages } from "./live.js";
+import { notify } from "./notifications.js";
 
 const router = express.Router();
 
@@ -135,6 +136,16 @@ router.post("/:id/follow", requireLogin, requireBuyer, async (req, res) => {
         createdAt: FieldValue.serverTimestamp(),
       });
     await tellPages([req.user.uid, req.params.id], false); // both people's pages update
+    // NOTIFICATION for the farmer. The key = this buyer, so following, unfollowing and following
+    // again keeps ONE note.
+    await notify({
+      userId: req.params.id,
+      key: `follow_${req.user.uid}`,
+      type: "follow",
+      title: "New follower",
+      text: `${req.user.name || "A buyer"} now follows you, so they will see your new crops.`,
+      link: `/farmers/${req.params.id}`,
+    });
     res.status(201).json({ following: true }); // 201 Created
   } catch (error) {
     console.error(error);

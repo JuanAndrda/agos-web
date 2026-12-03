@@ -29,6 +29,7 @@ import Requests from "./pages/Requests";
 import Demand from "./pages/Demand";
 import Messages from "./pages/Messages";
 import NotFound from "./pages/NotFound";
+import Notifications from "./pages/Notifications";
 import Loading from "./components/Loading";
 
 // The cart is saved in the browser's localStorage, one cart per person: "agos-cart-<their uid>".
@@ -240,6 +241,15 @@ function App() {
             element={
               <ProtectedRoute user={user} checkingLogin={checkingLogin}>
                 <Messages user={user} notify={notify} />
+              </ProtectedRoute>
+            }
+          />
+          {/* Dec 3: all my notifications (the bell's "See all") */}
+          <Route
+            path="/notifications"
+            element={
+              <ProtectedRoute user={user} checkingLogin={checkingLogin}>
+                <Notifications user={user} />
               </ProtectedRoute>
             }
           />

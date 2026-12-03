@@ -18,6 +18,7 @@ import { cleanCropName } from "./crops.js";
 import { tellPages } from "./live.js";
 import { photoUrl } from "./photos.js";
 import { sendOrderNotice } from "./messages.js";
+import { notify, peso, soldOutNote, itemName } from "./notifications.js";
 
 const router = express.Router();
 const MAX_ITEMS = 20; // the most different listings in one checkout
@@ -124,6 +125,7 @@ router.post("/", requireLogin, requireBuyer, async (req, res) => {
 
       // 2c. WRITE: lower each listing's stock, and save one order per listing
       const orders = [];
+      const soldOut = []; // listings that reach 0 kg now, for the farmer's "Sold out" notification
       for (let i = 0; i < listings.length; i++) {
         const listing = listings[i];
         const data = listing.data();
@@ -133,6 +135,7 @@ router.post("/", requireLogin, requireBuyer, async (req, res) => {
         // Lower the stock. At 0 kg the listing is sold out, so it leaves the Marketplace.
         const listingChanges = { quantityKg: left };
         if (left === 0) listingChanges.status = "sold";
+        if (left === 0) soldOut.push({ farmerId: data.ownerId, listingId: listing.id, name: data.title || cleanCropName(data.crop) });
         transaction.update(listing.ref, listingChanges);
 
         const order = {
@@ -159,7 +162,7 @@ router.post("/", requireLogin, requireBuyer, async (req, res) => {
         transaction.set(orderRef, { ...order, createdAt: FieldValue.serverTimestamp() });
         orders.push({ id: orderRef.id, ...order });
       }
-      return { status: 201, orders: orders };
+      return { status: 201, orders: orders, soldOut: soldOut };
     });
 
     // 3. Answer
@@ -168,6 +171,18 @@ router.post("/", requireLogin, requireBuyer, async (req, res) => {
     }
     // Open pages update by themselves: the buyer's, each farmer's, and the Marketplace (the stock went down)
     await tellPages([req.user.uid, ...result.orders.map((o) => o.farmerId)], true);
+    // NOTIFICATIONS: each farmer gets "New order" (one per order), and "Sold out" for each
+    // listing that reached 0 kg. The key has the order's ID, so the same order never notifies twice.
+    const notes = result.orders.map((o) => ({
+      userId: o.farmerId,
+      key: `order_${o.id}_new`,
+      type: "order",
+      title: "New order",
+      text: `${o.buyerName || "A buyer"} ordered ${orderName(o)} (${peso(o.total)}). Accept or decline it.`,
+      link: "/orders",
+    }));
+    for (const s of result.soldOut) notes.push(soldOutNote(s.farmerId, s.listingId, s.name));
+    await notify(notes);
     // The buyer gets the new orders back without the farmers' numbers (still pending)
     res.status(201).json(result.orders.map((o) => hideContacts(o, "buyer"))); // 201 Created
   } catch (error) {
@@ -316,8 +331,7 @@ router.patch("/:id/hidden", requireLogin, async (req, res) => {
 
 // "5 kg Tomato" or "5 kg Pedro's Tomato (Tomato)", for the automatic chat notices
 function orderName(order) {
-  const title = order.title && order.title !== order.crop ? `${order.title} (${order.crop})` : order.crop;
-  return `${order.quantityKg} kg ${title}`;
+  return `${order.quantityKg} kg ${itemName(order.title, order.crop)}`;
 }
 
 // Puts kilos back on a listing inside a transaction (declined, cancelled, or fewer kilos).
@@ -455,6 +469,24 @@ router.patch("/:id", requireLogin, async (req, res) => {
     if (status === "cancelled") notice = `Order cancelled by the ${result.isFarmer ? "farmer" : "buyer"}: ${name}.${why}`;
     if (notice) await sendOrderNotice(req.user, otherId, notice);
 
+    // NOTIFICATION for the OTHER person (never the one who made the change)
+    const farmerName = order.farmerName || "The farmer";
+    const changer = result.isFarmer ? farmerName : order.buyerName || "The buyer";
+    const notes = {
+      accepted: ["Order accepted", `${farmerName} accepted your ${name} order. The pickup and payment details are on the Orders page.`],
+      declined: ["Order declined", `${farmerName} declined your ${name} order.${why}`],
+      cancelled: ["Order cancelled", `${changer} cancelled the ${name} order.${why}`],
+      completed: ["Order completed", `${farmerName} marked your ${name} order as completed. Thank you for buying local!`],
+    };
+    await notify({
+      userId: otherId,
+      key: `order_${order.id}_${status}`, // one per order per status: no duplicates
+      type: "order",
+      title: notes[status][0],
+      text: notes[status][1],
+      link: "/orders",
+    });
+
     res.status(200).json(order); // 200 OK
   } catch (error) {
     console.error(error);
@@ -483,6 +515,7 @@ router.patch("/:id/quantity", requireLogin, requireBuyer, async (req, res) => {
         return { status: 409, error: `This order is already ${data.status}, so its kilos can't change. Message the farmer instead.` };
       }
       const difference = quantityKg - data.quantityKg; // more (+) or fewer (-) kilos
+      let soldOut = null; // the farmer's "Sold out" note, if the listing reaches 0 kg
       if (difference === 0) return { status: 400, error: "That's the same number of kilos." };
       const listing = await transaction.get(adminDb.collection("listings").doc(data.listingId));
       if (difference > 0) {
@@ -495,17 +528,31 @@ router.patch("/:id/quantity", requireLogin, requireBuyer, async (req, res) => {
         }
         const left = Math.round((stock.quantityKg - difference) * 100) / 100;
         transaction.update(listing.ref, left === 0 ? { quantityKg: 0, status: "sold" } : { quantityKg: left });
+        if (left === 0) soldOut = soldOutNote(data.farmerId, listing.id, stock.title || cleanCropName(stock.crop));
       } else {
         // FEWER kilos: give the difference back
         putKilosBack(transaction, listing, -difference);
       }
       const changes = { quantityKg: quantityKg, total: Math.round(quantityKg * data.pricePerKg * 100) / 100 };
       transaction.update(orderRef, changes);
-      return { status: 200, order: hideContacts({ id: order.id, ...data, ...changes, createdAt: data.createdAt ? data.createdAt.toDate().toISOString() : null }, "buyer"), before: data.quantityKg };
+      return { status: 200, order: hideContacts({ id: order.id, ...data, ...changes, createdAt: data.createdAt ? data.createdAt.toDate().toISOString() : null }, "buyer"), before: data.quantityKg, soldOut: soldOut };
     });
     if (result.error) return res.status(result.status).json({ error: result.error });
     await tellPages([result.order.buyerId, result.order.farmerId], true);
     await sendOrderNotice(req.user, result.order.farmerId, `Order changed: ${result.before} kg → ${orderName(result.order)} (₱${result.order.total}).`);
+    // One "Order changed" note per order: a second change moves the SAME note back to the top
+    const notes = [
+      {
+        userId: result.order.farmerId,
+        key: `order_${result.order.id}_kilos`,
+        type: "order",
+        title: "Order changed",
+        text: `${result.order.buyerName || "The buyer"} changed their order to ${orderName(result.order)} (was ${result.before} kg).`,
+        link: "/orders",
+      },
+    ];
+    if (result.soldOut) notes.push(result.soldOut);
+    await notify(notes);
     res.status(200).json(result.order); // 200 OK
   } catch (error) {
     console.error(error);

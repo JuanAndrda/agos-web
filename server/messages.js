@@ -33,6 +33,7 @@ import { adminDb } from "./firebaseAdmin.js";
 import { requireLogin, requireFarmer, getProfile } from "./auth.js";
 import { cleanCropName } from "./crops.js";
 import { tellPages } from "./live.js";
+import { notify, peso, soldOutNote, itemName } from "./notifications.js";
 
 const router = express.Router();
 const MAX_TEXT = 1000; // the longest message, in characters
@@ -62,7 +63,9 @@ async function findChat(me, otherId) {
 
 // Saves a new message and updates the conversation's last message and the other person's
 // unread count. A "batch" saves both together.
-async function saveMessage(me, chat, message, preview) {
+// countUnread = false for order notices: the bell (notifications.js) already tells the other
+// person about the order, so the notice doesn't ALSO add a number on the chat icon.
+async function saveMessage(me, chat, message, preview, countUnread = true) {
   const chatRef = adminDb.collection("chats").doc(chat.chatId);
   const messageRef = chatRef.collection("messages").doc(); // a new empty document with a new ID
   const batch = adminDb.batch();
@@ -79,7 +82,7 @@ async function saveMessage(me, chat, message, preview) {
       lastSenderId: me.uid,
       lastAt: FieldValue.serverTimestamp(),
       // FieldValue.increment(1) adds 1 on the database itself, so two messages at once both count
-      unread: { [chat.other.id]: FieldValue.increment(1) },
+      unread: { [chat.other.id]: FieldValue.increment(countUnread ? 1 : 0) },
     },
     { merge: true }
   );
@@ -91,14 +94,14 @@ async function saveMessage(me, chat, message, preview) {
 // ORDER NOTICES (Dec 3): when an order is accepted, declined, cancelled or its kilos change,
 // orders.js posts a short automatic message in the chat of the buyer and the farmer, like
 // "Order declined: 5 kg Tomato. Reason: sold out at the market". It is a message of type
-// "notice", so the other person's Messages icon shows a new unread number, and Messages.js
-// shows it as a small grey line instead of a chat bubble.
+// "notice": Messages.js shows it as a small grey line instead of a chat bubble. It does NOT add
+// to the chat icon's number, because the bell already shows the same event (no double alerts).
 // "me" = the person who made the change (req.user). A failed notice never undoes the order change.
 export async function sendOrderNotice(me, otherId, text) {
   try {
     const chat = await findChat(me, otherId);
     if (chat.error) return;
-    await saveMessage(me, chat, { type: "notice", text: text }, text);
+    await saveMessage(me, chat, { type: "notice", text: text }, text, false);
   } catch (error) {
     console.error("The order notice wasn't sent:", error);
   }
@@ -253,6 +256,15 @@ router.post("/with/:otherId/offers", requireLogin, requireFarmer, async (req, re
     };
     const preview = `Offer: ${quantityKg} kg ${offer.crop} at ₱${pricePerKg}/kg`;
     const id = await saveMessage(req.user, chat, { type: "offer", offer: offer }, preview);
+    // NOTIFICATION for the buyer: an answer to what they need (the key = this offer's message ID)
+    await notify({
+      userId: chat.buyerId,
+      key: `offer_${id}`,
+      type: "offer",
+      title: "New offer",
+      text: `${req.user.name || "A farmer"} offered you ${quantityKg} kg ${itemName(offer.title, offer.crop)} at ${peso(pricePerKg)}/kg (${peso(offer.total)}).`,
+      link: `/messages/${chat.farmerId}`,
+    });
     res.status(201).json({ id: id }); // 201 Created
   } catch (error) {
     console.error(error);
@@ -294,7 +306,7 @@ router.patch("/with/:otherId/offers/:messageId", requireLogin, async (req, res) 
       if (action !== "accept") {
         // Decline or withdraw: only the offer's status changes. No stock was taken.
         transaction.update(messageRef, { "offer.status": action === "decline" ? "declined" : "withdrawn" });
-        return { status: 200 };
+        return { status: 200, offer: offer };
       }
 
       // ACCEPT: read the listing and check the stock NOW (it may have changed since the offer)
@@ -310,6 +322,7 @@ router.patch("/with/:otherId/offers/:messageId", requireLogin, async (req, res) 
       const listingChanges = { quantityKg: left };
       if (left === 0) listingChanges.status = "sold";
       transaction.update(listingRef, listingChanges);
+      const soldOut = left === 0 ? soldOutNote(chat.farmerId, listingRef.id, listing.title || offer.crop) : null;
       // WRITE 2: a normal order, already accepted, with the pickup and payment details
       const orderRef = adminDb.collection("orders").doc();
       transaction.set(orderRef, {
@@ -335,12 +348,27 @@ router.patch("/with/:otherId/offers/:messageId", requireLogin, async (req, res) 
       });
       // WRITE 3: the offer is accepted and remembers its order
       transaction.update(messageRef, { "offer.status": "accepted", "offer.orderId": orderRef.id });
-      return { status: 200, orderId: orderRef.id };
+      return { status: 200, orderId: orderRef.id, offer: offer, soldOut: soldOut };
     });
 
     if (result.error) return res.status(result.status).json({ error: result.error });
     // Both people's pages update; the Marketplace too when stock went down
     await tellPages([chat.buyerId, chat.farmerId], action === "accept");
+    // NOTIFICATION for the other person: the farmer hears the buyer's answer, the buyer hears
+    // that an offer was withdrawn. The key = the offer + the answer, so it can't repeat.
+    const what = `${result.offer.quantityKg} kg ${result.offer.crop}`;
+    const notes = [];
+    if (action === "accept") {
+      notes.push({ userId: chat.farmerId, key: `offer_${req.params.messageId}_accept`, type: "offer", title: "Offer accepted", text: `${req.user.name || "The buyer"} accepted your offer of ${what}. It is on your Orders page now.`, link: "/orders" });
+      if (result.soldOut) notes.push(result.soldOut);
+    }
+    if (action === "decline") {
+      notes.push({ userId: chat.farmerId, key: `offer_${req.params.messageId}_decline`, type: "offer", title: "Offer declined", text: `${req.user.name || "The buyer"} declined your offer of ${what}.`, link: `/messages/${chat.buyerId}` });
+    }
+    if (action === "withdraw") {
+      notes.push({ userId: chat.buyerId, key: `offer_${req.params.messageId}_withdraw`, type: "offer", title: "Offer withdrawn", text: `${req.user.name || "The farmer"} withdrew their offer of ${what}.`, link: `/messages/${chat.farmerId}` });
+    }
+    await notify(notes);
     res.status(200).json({ status: action, orderId: result.orderId || null }); // 200 OK
   } catch (error) {
     console.error(error);

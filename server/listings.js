@@ -12,6 +12,31 @@ import { requireLogin, requireFarmer } from "./auth.js";
 import { findCrop, cleanCropName } from "./crops.js";
 import { readPageQuery, paginate } from "./paginate.js";
 import { tellPages } from "./live.js";
+import { notify, peso, itemName } from "./notifications.js";
+
+// NOTIFICATIONS for the buyers who follow this farmer: a new crop, or a sold-out crop back in
+// stock. "kind" is "new" or "restock"; the key = the listing + kind, so it can't repeat.
+// A failure here never breaks the listing change (it is already saved), so we only log it.
+async function tellFollowers(farmerId, listingId, listing, kind) {
+  let follows;
+  try {
+    follows = await adminDb.collection("follows").where("farmerId", "==", farmerId).get();
+  } catch (error) {
+    console.error("Couldn't find the followers to notify:", error);
+    return;
+  }
+  const name = itemName(listing.title, listing.crop);
+  await notify(
+    follows.docs.map((doc) => ({
+      userId: doc.data().buyerId,
+      key: `listing_${listingId}_${kind}`,
+      type: "listing",
+      title: kind === "new" ? "New crop from a farmer you follow" : "Back in stock",
+      text: `${listing.ownerName || "A farmer you follow"} ${kind === "new" ? "posted" : "restocked"} ${name}: ${listing.quantityKg} kg at ${peso(listing.pricePerKg)}/kg in ${listing.town}.`,
+      link: `/listings/${listingId}`,
+    }))
+  );
+}
 import { checkPhoto, checkThumb, photoUrl } from "./photos.js";
 
 const router = express.Router();
@@ -335,6 +360,7 @@ router.post("/", requireLogin, requireFarmer, async (req, res) => {
     await batch.commit();
     const saved = await ref.get();
     await tellPages([req.user.uid], true); // open pages update by themselves (see live.js)
+    await tellFollowers(req.user.uid, ref.id, saved.data(), "new");
 
     // 4. Answer: 201 Created, with the new listing
     res.status(201).json(toJson(saved));
@@ -445,7 +471,8 @@ router.patch("/:id", requireLogin, async (req, res) => {
       const version = "photoVersion" in changes ? changes.photoVersion : current.data().photoVersion;
       updated.photoUrl = photoUrl(req.params.id, version);
       updated.thumbUrl = photoUrl(req.params.id, version, true);
-      return { status: 200, listing: updated };
+      // Restocked = it was sold and is for sale again: the farmer's followers hear about it
+      return { status: 200, listing: updated, restocked: wasSold && changes.status === "available" };
     });
 
     // 5. Answer
@@ -453,6 +480,7 @@ router.patch("/:id", requireLogin, async (req, res) => {
       return res.status(result.status).json({ error: result.error }); // 400, 403, 404 or 409
     }
     await tellPages([req.user.uid], true); // open pages update by themselves (see live.js)
+    if (result.restocked) await tellFollowers(req.user.uid, req.params.id, result.listing, "restock");
     res.status(200).json(result.listing); // 200 OK, with the updated listing
   } catch (error) {
     console.error(error);

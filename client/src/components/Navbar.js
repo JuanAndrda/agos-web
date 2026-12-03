@@ -20,6 +20,7 @@ import Logo from "./Logo";
 import ConfirmDialog from "./ConfirmDialog";
 import { getUnreadCount } from "../services/messagesService";
 import { listenForChanges } from "../services/liveService";
+import NotificationBell from "./NotificationBell";
 
 // The small line drawings, made with SVG. Each icon is a list of SVG shapes drawn with the
 // same pen (stroke) settings.
@@ -127,7 +128,7 @@ function Navbar({ user, cart, notify }) {
   const myPages = user ? PAGES.filter((page) => page.roles.includes(user.role)) : [];
 
   return (
-    <header className="navbar">
+    <header className={user ? `navbar is-${user.role}` : "navbar"}>
       <div className="navbar-inner">
         <Link to="/" className="brand" aria-label="AgosUgnayan home">
           <Logo />
@@ -158,6 +159,8 @@ function Navbar({ user, cart, notify }) {
                 </Icon>
                 {unread > 0 && <span className="cart-count">{unread > 99 ? "99+" : unread}</span>}
               </NavLink>
+              {/* The bell, for everyone: orders, offers, requests, followers (NotificationBell.js) */}
+              <NotificationBell user={user} />
               {/* Following, for buyers: the farmers they follow */}
               {user.role === "buyer" && (
                 <NavLink to="/following" className="cart-link" aria-label="Following" title="Following">
@@ -203,6 +206,9 @@ function Navbar({ user, cart, notify }) {
                       {user.email && user.email !== shownName && <span className="muted small">{user.email}</span>}
                       {user.role && <span className="role-badge">{user.role === "farmer" ? "Farmer" : "Buyer"}</span>}
                     </div>
+                    <Link to="/notifications" className="account-menu-item">
+                      All notifications
+                    </Link>
                     {user.role === "farmer" && (
                       <Link to={`/farmers/${user.uid}`} className="account-menu-item">
                         My public profile

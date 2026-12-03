@@ -1001,3 +1001,60 @@ When an order is accepted, declined, cancelled, or its kilos change, the server 
 | The top bar said "Prices" but the page says "Market Prices"; Messages was in the account menu AND the chat icon | Same name everywhere; one way to Messages | Consistency and standards |
 
 Tests (local emulators): 35 new API checks and 59 new screen checks (laptop and phone), plus all the earlier checks, all passing.
+
+## 24. Notifications: the bell (Dec 3)
+
+A bell in the top bar, for farmers and buyers, with a gold number for unread notifications.
+
+### What each person is told
+
+| Event | Who gets it | Opens |
+| --- | --- | --- |
+| A buyer orders | the farmer: "New order" | Orders |
+| A listing reaches 0 kg because of orders or an accepted offer | the farmer: "Sold out" | My Listings |
+| The buyer changes the kilos of a waiting order | the farmer: "Order changed" | Orders |
+| The farmer accepts, declines or completes an order | the buyer | Orders |
+| The buyer or the farmer cancels | the OTHER person, with the reason | Orders |
+| A farmer sends an offer / withdraws it | the buyer | Messages |
+| The buyer accepts or declines an offer | the farmer | Orders / Messages |
+| A buyer posts a request for a crop | only the farmers who have that crop for sale now | Demand |
+| A buyer follows a farmer | the farmer: "New follower" | their profile |
+| A farmer you follow posts a crop, or restocks a sold-out one | the buyer | the listing |
+
+The person who did the action is never notified about their own action. New chat messages keep their own number on the chat icon instead of the bell, so one message never shows up in two places. The automatic order lines in the chat (section 23) no longer add to the chat icon's number either, because the bell already tells you.
+
+### Where they are saved (server/notifications.js)
+
+```
+users/<uid>/notifications/<key>
+  { type: "order", title: "New order", text: "Ben Santos ordered 5 kg Okra (₱200)...",
+    link: "/orders", read: false, createdAt: <time> }
+```
+
+- It is a **subcollection** inside each person's user document, so "my notifications" is one simple query: `orderBy("createdAt", "desc").limit(20)`. Firestore needs no extra index for it.
+- Only our server reads and writes it. The `users/{userId}` rule in firestore.rules doesn't reach subcollections, so the browser has no access (the same as orders and messages).
+- **No duplicates:** the document ID is a **key made from the event**, like `order_abc123_accepted` or `follow_<buyer id>`. The same event always gives the same key, so saving it again writes the same document; it can never become two. Events that can really happen again (kilos changed twice, sold out again after a restock) keep one notification that moves back to the top as unread.
+- `notify()` is one function the other files call after their change is saved. If it fails, the order or listing change still stands (we only log the error).
+
+### Real-time, and the same in every tab
+
+`notify()` also touches the signal document `live/notes_<uid>` (the same idea as `live.js` in section 20). `NotificationBell.js` listens to it with `onSnapshot` (`listenForChanges("notes_" + uid)`) and loads the new number at once. Marking as read touches the same signal, so your other tabs and your phone update too.
+
+### Endpoints
+
+```
+GET   /api/notifications?limit=20   -> { unread, notifications: [newest first] }
+GET   /api/notifications/unread     -> { unread }     (count() asks Firestore for the number only)
+PATCH /api/notifications/read       -> { ids: [...] } or { all: true }
+```
+
+### On the screen
+
+- **NotificationBell.js**: the bell, the number, and a small panel with the 8 newest. Opening the panel counts as seeing them: they are marked as read on the server (the number goes away), but they keep a light green background and a dot until the panel closes, so you can still tell what was new. Clicking one opens its page. Esc or a click outside closes it.
+- **pages/Notifications.js** (`/notifications`, also "All notifications" in the account menu): the 50 newest, with **All** and **Unread** tabs and "Mark all as read". It updates by itself when a new one arrives.
+- **NotificationList.js**: the list both of them use, with an icon per kind and "5 min ago" times.
+- On phones the panel uses the whole width, and buyers (4 icons) see the logo without its name so the icons stay on one row.
+
+Heuristics: visibility of system status (the number, live), match with the real world (plain sentences with names, kilos and pesos), recognition rather than recall (each one opens the right page), consistency (same icons and colors as the rest of the app).
+
+Tests (local emulators): 26 API checks (who gets what, no duplicates, read/unread, nobody can mark someone else's) and 73 screen checks on laptop and two phone sizes (real-time in two tabs, read on view, click opens the page, no sideways scroll).

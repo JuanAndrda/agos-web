@@ -3972,6 +3972,13 @@ a.chat-name:hover {
     display: none;
   }
 }
+/* Dec 3: buyers have 4 icons (messages, bell, following, cart), so on phones the logo shows
+   without its name, to keep the icons on the first row */
+@media (max-width: 440px) {
+  .navbar.is-buyer .brand > span {
+    display: none;
+  }
+}
 
 /* ---- Dec 3: order reasons, notices, and the small danger text button ---- */
 /* Why an order was declined or cancelled, under the order row */
@@ -4079,4 +4086,184 @@ a.chat-name:hover {
   flex-wrap: wrap;
   justify-content: center;
   gap: 8px;
+}
+
+/* ---- Dec 3: notifications (NotificationBell.js, NotificationList.js, Notifications.js) ---- */
+.bell {
+  position: relative;
+  flex-shrink: 0;
+}
+.bell > .cart-link {
+  border: 0;
+  background: none;
+  cursor: pointer;
+  font: inherit;
+}
+.bell > .cart-link:hover,
+.bell > .cart-link.active {
+  background: var(--surface-2);
+}
+.note-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: -60px;
+  z-index: 30;
+  width: 380px;
+  max-height: min(560px, calc(100vh - 90px));
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
+  overflow: hidden;
+}
+.note-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.note-panel .note-list {
+  overflow-y: auto;
+}
+.note-panel-foot {
+  display: block;
+  padding: 11px;
+  border-top: 1px solid var(--border);
+  text-align: center;
+  font-weight: 600;
+  text-decoration: none;
+}
+.note-panel-foot:hover {
+  background: var(--surface-2);
+}
+.note-empty {
+  margin: 0;
+  padding: 20px 16px;
+  font-size: 0.9rem;
+}
+.note-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.note-list li + li {
+  border-top: 1px solid var(--border);
+}
+.note-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  color: var(--ink);
+  text-decoration: none;
+}
+.note-item:hover {
+  background: var(--surface-2);
+}
+.note-item.is-new {
+  background: var(--brand-soft);
+}
+.note-item.is-new:hover {
+  background: #e3efe5;
+}
+.note-icon {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--brand);
+}
+.note-offer,
+.note-request {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.note-follow {
+  background: var(--red-soft);
+  color: var(--red);
+}
+.note-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.note-body strong {
+  font-size: 0.92rem;
+}
+.note-text {
+  font-size: 0.88rem;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.note-time {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+.note-dot {
+  flex-shrink: 0;
+  width: 9px;
+  height: 9px;
+  margin-top: 6px;
+  border-radius: 50%;
+  background: var(--brand);
+}
+.notes-page {
+  max-width: 760px;
+  margin: 0 auto;
+}
+.note-card {
+  padding: 0;
+  overflow: hidden;
+  margin-bottom: 12px;
+}
+.tabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
+.tab {
+  padding: 10px 14px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.tab.active {
+  color: var(--brand);
+  border-bottom-color: var(--brand);
+}
+.tab-count {
+  display: inline-block;
+  min-width: 20px;
+  margin-left: 4px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--ink);
+  font-size: 0.72rem;
+  line-height: 20px;
+}
+/* Phone: the panel uses the whole width under the top bar */
+@media (max-width: 640px) {
+  .note-panel {
+    position: fixed;
+    top: 58px;
+    left: 8px;
+    right: 8px;
+    width: auto;
+    max-height: calc(100vh - 140px);
+  }
 }
