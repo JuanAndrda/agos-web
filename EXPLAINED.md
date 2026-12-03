@@ -1205,3 +1205,24 @@ Juan's list: My Listings and Following get tabs, the farmer's Send Offer chooses
 - Declined and Cancelled share ONE tab. React asks the server for both at once: `GET /api/orders/mine?status=declined,cancelled` (the server now accepts several statuses separated by commas).
 
 Tests (local emulators): 36 new API checks and 86 new screen checks on a laptop and a phone.
+
+## 28. Delete warning, heart button, View farmer, farmer top bar, Demand offers (Dec 3, night)
+
+**My Listings: the warning only shows when you try to delete.** The yellow "locked" line under each listing is gone. The Delete button now always works as a button:
+- No open orders: the normal "Delete your X listing?" box opens.
+- Waiting or accepted orders: a box explains why it can't be deleted, with the real numbers from `GET /api/listings/mine` (`pendingOrders`, `acceptedOrders`), for example "You have 2 accepted orders for this crop listing. This cannot be deleted until the orders are complete." It only has an OK button. The server still refuses with 409 too, so the rule is safe even if someone skips the page.
+- `ConfirmDialog.js` learned three small things: no `confirmText` = only one button (an information box), `icon` changes the round sign, `wide` makes the box wider. It also puts the keyboard on the safe button (Cancel/Close) when it opens.
+
+**Listing page: Follow listing is a heart.** It sits in the same row as Add to cart (AddToCart.js got an `extra` prop for it) and takes the free space. The heart is empty when you don't follow the listing and filled red when you do. On phones the word "listing" is hidden so both buttons fit in one row.
+
+**Seller box: View farmer.** The Follow button in the "Sold by" box is now **View farmer**, a link to `/farmers/<id>`. Following a farmer still works on that farmer's page and on the Following page.
+
+**Farmer top bar: no Marketplace.** In `Navbar.js` the Marketplace item's `roles` is now only `["buyer"]`. The footer reads the same list, so it changed too. Buyers keep their Marketplace.
+
+**Demand: Send offer on every card + details box.** (pages/Demand.js)
+- Every card has **Send offer**. If you have a listing of that crop for sale, it opens the chat with the offer form filled in. If not, a box says "You don't have a X listing yet" with **Cancel** and **Post a crop** (opens My Listings with the crop filled in).
+- The server's `youSellThis` now only counts listings that are for sale with stock, because only those can be offered.
+- The offer remembers the request: the link carries `offerRequest=<request id>`, the offer form sends `requestId`, and the server checks it is an OPEN request of THIS buyer for THIS crop (else 400) before saving `requestId` on the offer. The offer card in the chat says "Answers the buyer's X request".
+- Click a card (or its title) to open the details box: crop, kilos, target price, budget (kilos × target price), location, needed by, posted, status, notes, and the buyer at the bottom (picture, name, town, how many open requests, Message buyer). `GET /api/requests` now also sends `buyerPhoto`.
+
+Tests (local emulators): 64 new screen checks on a laptop and a phone (ui-test8), and the older tests were updated.

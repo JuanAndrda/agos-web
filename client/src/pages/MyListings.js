@@ -48,6 +48,7 @@ function MyListings({ user, notify }) {
   const [restocking, setRestocking] = useState(false); // true = the form is in Restock mode
   const [busyId, setBusyId] = useState(null); // the listing that is being changed right now
   const [toDelete, setToDelete] = useState(null); // the listing in the "Delete?" box, or null
+  const [cantDelete, setCantDelete] = useState(null); // the listing in the "Can't delete yet" box, or null
   const [photos, setPhotos] = useState({}); // like { Tomato: "https://upload.wikimedia.org/..." }
   // Dec 3: /my-listings?newCrop=Tomato (from "Post Tomato first" on the Demand page) opens the
   // "Post a crop" form with Tomato already chosen. We remove ?newCrop= right away, so a reload
@@ -340,27 +341,31 @@ function MyListings({ user, notify }) {
                   <button
                     type="button"
                     className="btn btn-danger btn-small"
-                    disabled={busy || openOrders > 0}
-                    title={openOrders > 0 ? "This listing has open orders, so it can't be deleted yet." : undefined}
-                    onClick={() => setToDelete(listing)}
+                    disabled={busy}
+                    // With open orders we show WHY it can't be deleted; the server also says no (409)
+                    onClick={() => (openOrders > 0 ? setCantDelete(listing) : setToDelete(listing))}
                     aria-label={`Delete the ${listing.crop} listing`}
                   >
                     Delete
                   </button>
                 </div>
 
-                {openOrders > 0 && (
-                  <p className="lock-note">
-                    {listing.pendingOrders > 0 && `${listing.pendingOrders} order${listing.pendingOrders === 1 ? "" : "s"} waiting. `}
-                    {listing.acceptedOrders > 0 && `${listing.acceptedOrders} accepted. `}
-                    The crop, price and town are locked, and it can't be deleted until the orders are finished.
-                  </p>
-                )}
               </li>
             );
           })}
         </ul>
       )}
+
+      {/* The "Can't delete yet" box: only shows when the farmer tries to delete a listing that
+          still has waiting or accepted orders. The numbers come from GET /api/listings/mine. */}
+      <ConfirmDialog
+        open={cantDelete !== null}
+        title={cantDelete ? `You can't delete your ${cantDelete.crop} listing yet` : ""}
+        message={cantDelete && <OpenOrdersNote listing={cantDelete} />}
+        cancelText="OK"
+        danger
+        onCancel={() => setCantDelete(null)}
+      />
 
       {/* The "Are you sure?" box for Delete. It only opens when toDelete is a listing. */}
       <ConfirmDialog
@@ -379,6 +384,28 @@ function MyListings({ user, notify }) {
         onCancel={() => setToDelete(null)}
       />
     </section>
+  );
+}
+
+// The words for the "Can't delete yet" box, with the right number of orders
+function OpenOrdersNote({ listing }) {
+  const accepted = listing.acceptedOrders;
+  const waiting = listing.pendingOrders;
+  return (
+    <>
+      {accepted > 0 && (
+        <p>
+          You have {accepted} accepted order{accepted === 1 ? "" : "s"} for this crop listing. This cannot be deleted
+          until the order{accepted === 1 ? " is" : "s are"} complete.
+        </p>
+      )}
+      {waiting > 0 && (
+        <p>
+          You have {waiting} order{waiting === 1 ? "" : "s"} waiting for this crop listing. This cannot be deleted until
+          the order{waiting === 1 ? " is" : "s are"} finished.
+        </p>
+      )}
+    </>
   );
 }
 

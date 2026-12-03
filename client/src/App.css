@@ -4875,3 +4875,117 @@ select,
     order: 2;
   }
 }
+
+/* ---- Listing page: Follow listing with a heart, in the Add to cart row (Dec 3 night) ---- */
+.follow-listing-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: 1;
+  white-space: nowrap;
+}
+.follow-listing-word {
+  margin-left: -4px; /* the space is inside the word, so the gap is not doubled */
+}
+@media (max-width: 480px) {
+  .follow-listing-word {
+    display: none;
+  }
+  .add-to-cart-row .btn {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+}
+.detail-actions > .follow-listing-btn {
+  width: 100%;
+}
+.follow-listing-btn .heart-icon {
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.follow-listing-btn.is-following .heart-icon {
+  color: #d64545;
+}
+
+/* ---- Dialogs: two paragraphs, and a wider box for details (Dec 3 night) ---- */
+.confirm-message p + p {
+  margin-top: 8px;
+}
+.confirm-dialog-wide {
+  width: min(560px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+}
+
+/* ---- Demand: click a card for the details box ---- */
+.request-card-click {
+  cursor: pointer;
+}
+.request-card-click:hover {
+  border-color: var(--brand);
+}
+.request-open {
+  color: var(--ink);
+  text-decoration: none;
+  font-weight: inherit;
+  text-align: left;
+}
+.request-open:hover {
+  color: var(--brand);
+  text-decoration: underline;
+}
+.request-details-head {
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  margin: 14px 0 8px;
+}
+.request-details-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 16px;
+  margin: 0;
+}
+.request-details-list dt {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.request-details-list dd {
+  margin: 2px 0 0;
+  color: var(--ink);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.request-details-notes {
+  grid-column: 1 / -1;
+}
+.request-details-notes dd {
+  font-weight: 400;
+  white-space: pre-wrap;
+}
+.request-buyer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.request-buyer-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.request-buyer-text strong {
+  color: var(--ink);
+}
+@media (max-width: 480px) {
+  .request-buyer {
+    flex-wrap: wrap;
+  }
+  .request-buyer .btn {
+    width: 100%;
+  }
+}

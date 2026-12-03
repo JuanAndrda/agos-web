@@ -69,6 +69,7 @@ function OfferCard({ message, mine, isBuyer, busy, onAnswer }) {
           <dd>{offer.paymentMethod || offer.paymentDetails}</dd>
         </div>
       </dl>
+      {offer.requestId && <p className="offer-for-request">Answers the buyer's {offer.crop} request</p>}
       <p className="offer-status">{OFFER_STATUS[offer.status]}</p>
       {offer.status === "open" && isBuyer && (
         <div className="offer-actions">
@@ -118,7 +119,11 @@ function Messages({ user, notify }) {
   // renders, so OfferForm doesn't load the listings again on every render.
   const offerCrop = searchParams.get("offerCrop");
   const offerKg = searchParams.get("offerKg");
-  const preset = useMemo(() => (offerCrop ? { crop: offerCrop, kg: Number(offerKg) || 1 } : null), [offerCrop, offerKg]);
+  const offerRequest = searchParams.get("offerRequest"); // the Demand request this offer answers
+  const preset = useMemo(
+    () => (offerCrop ? { crop: offerCrop, kg: Number(offerKg) || 1, requestId: offerRequest || null } : null),
+    [offerCrop, offerKg, offerRequest]
+  );
   useEffect(() => {
     if (preset && !isBuyer) setOfferOpen(true);
   }, [preset, isBuyer]);

@@ -17,6 +17,7 @@ import { findCrop } from "./crops.js";
 import { tellPages } from "./live.js";
 import { notify, peso } from "./notifications.js";
 import { isKilos, KILOS_ERROR, roundTwo } from "./kilos.js";
+import { personInfo } from "./profile.js";
 
 const router = express.Router();
 
@@ -117,9 +118,16 @@ router.get("/", requireLogin, async (req, res) => {
     let myCrops = [];
     if (req.user.role === "farmer") {
       const mine = await adminDb.collection("listings").where("ownerId", "==", req.user.uid).get();
-      myCrops = [...new Set(mine.docs.map((doc) => doc.data().crop))];
+      // Dec 3 night: only listings that are for sale with stock count, because only those can
+      // be offered (Send offer on the Demand page)
+      const forSale = mine.docs.map((doc) => doc.data()).filter((l) => l.status === "available" && l.quantityKg > 0);
+      myCrops = [...new Set(forSale.map((l) => l.crop))];
     }
     for (const r of requests) r.youSellThis = myCrops.includes(r.crop);
+    // The buyer's picture for the request details popup (personInfo remembers profiles for 5 minutes)
+    const buyerIds = [...new Set(requests.map((r) => r.buyerId))];
+    const people = await Promise.all(buyerIds.map((uid) => personInfo(uid)));
+    for (const r of requests) r.buyerPhoto = people[buyerIds.indexOf(r.buyerId)].photoUrl;
 
     res.status(200).json(newestFirst(requests)); // 200 OK
   } catch (error) {

@@ -5,7 +5,7 @@ import { useState } from "react";
 import { kilosProblem, roundTwo } from "../constants";
 
 // cart and setCart are props from App.js (through ListingDetails.js)
-function AddToCart({ listing, cart, setCart }) {
+function AddToCart({ listing, cart, setCart, extra = null }) {
   const [kilos, setKilos] = useState("1");
   const [error, setError] = useState("");
   const [added, setAdded] = useState("");
@@ -68,6 +68,8 @@ function AddToCart({ listing, cart, setCart }) {
         <button type="button" className="btn btn-primary" onClick={handleAdd}>
           Add to cart
         </button>
+        {/* "extra" = another button the page wants in this same row (the Follow listing heart) */}
+        {extra}
       </div>
       {error && (
         <p id={`${inputId}-error`} className="field-error">

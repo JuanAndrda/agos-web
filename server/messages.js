@@ -260,8 +260,20 @@ router.post("/with/:otherId/offers", requireLogin, requireFarmer, async (req, re
       choice = readPickupPayment(body, listing.town);
       if (choice.error) return res.status(400).json({ error: choice.error }); // 400
     }
+    // Dec 3 night: an offer sent from a Demand request remembers that request. It must be an
+    // open request of THIS buyer for THIS crop.
+    let requestId = null;
+    if (body.requestId !== undefined && body.requestId !== null) {
+      const requestDoc = typeof body.requestId === "string" && body.requestId ? await adminDb.collection("requests").doc(body.requestId).get() : null;
+      const request = requestDoc && requestDoc.exists ? requestDoc.data() : null;
+      if (!request || request.buyerId !== chat.buyerId || request.status !== "open" || (request.crop !== listing.crop && request.crop !== cleanCropName(listing.crop))) {
+        return res.status(400).json({ error: "This offer doesn't match an open request of this buyer for this crop." }); // 400
+      }
+      requestId = requestDoc.id;
+    }
     // 3. Save the offer as a message
     const offer = {
+      requestId: requestId, // the buyer request it answers, or null
       listingId: listingDoc.id,
       crop: cleanCropName(listing.crop),
       title: listing.title || "",

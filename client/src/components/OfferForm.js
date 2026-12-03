@@ -4,7 +4,7 @@
 // The total is worked out while they type. Dec 3: kilos may have 2 decimals (1.5 kg), and the
 // pickup location and payment method are CHOSEN from lists (PickupPaymentFields.js). It uses the same "Are you sure?" box (ConfirmDialog)
 // as the Accept order box on the Orders page, with the form inside.
-// "preset" can fill the form from a buyer request: { crop: "Tomato", kg: 50 }.
+// "preset" can fill the form from a buyer request: { crop: "Tomato", kg: 50, requestId: "..." }.
 import { useEffect, useState } from "react";
 import { getMyListings } from "../services/listingsService";
 import { sendOffer } from "../services/messagesService";
@@ -76,6 +76,8 @@ function OfferForm({ open, buyer, preset, onClose, onSent }) {
         pickupLocation: pickupPayment.pickupLocation,
         pickupNotes: pickupPayment.pickupNotes.trim(),
         paymentMethod: pickupPayment.paymentMethod,
+        // From a Demand request: link the offer to it, if the farmer kept that crop
+        requestId: preset && preset.requestId && listing.crop === preset.crop ? preset.requestId : undefined,
       });
       onSent();
     } catch (err) {
