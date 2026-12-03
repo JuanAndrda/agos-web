@@ -8,7 +8,7 @@
 // - the Town is a box you can type in (SearchSelect.js) instead of a list of 44 towns
 // - RESTOCK mode: a sold listing goes back on the Marketplace when the farmer enters new kilos
 import { useEffect, useState } from "react";
-import { TOWNS, formatPeso } from "../constants";
+import { TOWNS, formatPeso, kilosProblem } from "../constants";
 import { getCrops } from "../services/cropsService";
 import { getCropInfo } from "../services/wikipediaService";
 import CropPicker from "./CropPicker";
@@ -56,6 +56,8 @@ function checkForm(form, crops) {
     errors.quantityKg = "Enter how many kilos you have, more than 0.";
   } else if (quantity > 100000) {
     errors.quantityKg = "That's too many kilos. Please check the number.";
+  } else if (kilosProblem(form.quantityKg)) {
+    errors.quantityKg = kilosProblem(form.quantityKg); // Dec 3: at most 2 decimals, like 12.5 kg
   }
   if (form.pricePerKg === "" || !(price > 0)) {
     errors.pricePerKg = "Enter your price per kilo, more than ₱0.";
@@ -384,7 +386,7 @@ function ListingForm({ initialValues, onSave, onCancel, saveText, locked, restoc
             name="quantityKg"
             type="number"
             min="0"
-            step="any"
+            step="0.01"
             inputMode="decimal"
             value={form.quantityKg}
             onChange={handleChange}

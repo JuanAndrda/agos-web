@@ -111,7 +111,7 @@ router.get("/:id", requireLogin, async (req, res) => {
       followerCount: followers.size,
       // Completed orders = sales that really happened (both sides agreed and it was picked up)
       completedOrders: orders.docs.filter((doc) => doc.data().status === "completed").length,
-      kgForSale: listings.reduce((sum, l) => sum + l.quantityKg, 0),
+      kgForSale: Math.round(listings.reduce((sum, l) => sum + l.quantityKg, 0) * 100) / 100, // rounded: 1.5 + 2.25 kg
       following: following,
       listings: listings,
     }); // 200 OK

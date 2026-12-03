@@ -26,7 +26,8 @@ import {
   setOrderHidden,
   hideFinishedOrders,
 } from "../services/ordersService";
-import { formatPeso } from "../constants";
+import { formatPeso, kilosProblem } from "../constants";
+import PickupPaymentFields, { startPickupPayment, pickupPaymentProblem } from "../components/PickupPaymentFields";
 import Loading from "../components/Loading";
 import ErrorMessage from "../components/ErrorMessage";
 import Pagination from "../components/Pagination";
@@ -37,12 +38,22 @@ import CropThumb from "../components/CropThumb";
 
 // The words we show for each status
 const STATUS_TEXT = {
-  pending: "Waiting for the farmer",
+  pending: "Pending",
   accepted: "Accepted",
   declined: "Declined",
   cancelled: "Cancelled",
   completed: "Completed",
 };
+
+// Dec 3 (Juan's order): the tabs above the list. There is no "All" tab anymore, and Declined and
+// Cancelled share ONE tab, because both mean "this order didn't happen".
+// "statuses" is what we ask the server for: ?status=declined,cancelled
+const STATUS_TABS = [
+  { key: "pending", label: "Pending", statuses: ["pending"] },
+  { key: "accepted", label: "Accepted", statuses: ["accepted"] },
+  { key: "completed", label: "Completed", statuses: ["completed"] },
+  { key: "ended", label: "Declined / Cancelled", statuses: ["declined", "cancelled"] },
+];
 
 // Finished orders can't change anymore, so they are the only ones you can hide
 const FINISHED = ["declined", "cancelled", "completed"];
@@ -151,14 +162,22 @@ function OrderRow({ order, partyLabel, who, cropPhoto, children }) {
       {/* After the farmer accepts: the pickup and payment details, for both people */}
       {(order.status === "accepted" || order.status === "completed") && order.pickupDetails && (
         <dl className="order-details">
+          {/* Dec 3: the chosen place, the notes and the payment method. Older orders only have
+              the two lines of text (pickupDetails, paymentDetails). */}
           <div>
-            <dt>Pickup</dt>
-            <dd>{order.pickupDetails}</dd>
+            <dt>Pickup location</dt>
+            <dd>{order.pickupLocation || order.pickupDetails}</dd>
           </div>
           <div>
-            <dt>Payment</dt>
-            <dd>{order.paymentDetails}</dd>
+            <dt>Payment method</dt>
+            <dd>{order.paymentMethod || order.paymentDetails}</dd>
           </div>
+          {order.pickupNotes && (
+            <div className="order-details-wide">
+              <dt>Pickup notes</dt>
+              <dd>{order.pickupNotes}</dd>
+            </div>
+          )}
         </dl>
       )}
     </li>
@@ -172,7 +191,7 @@ function Orders({ user, notify }) {
   // The page, the status filter, and the numbers the server sends back
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(6); // orders per page: 6, 12 or 24
-  const [status, setStatus] = useState(""); // "" = all statuses
+  const [status, setStatus] = useState("pending"); // the open tab (STATUS_TABS): pending first
   const [total, setTotal] = useState(0); // orders with this status, on all pages
   const [totalPages, setTotalPages] = useState(1);
   const [totalAll, setTotalAll] = useState(0); // all my orders, any status
@@ -194,8 +213,7 @@ function Orders({ user, notify }) {
   const [confirmBusy, setConfirmBusy] = useState(false);
   // The "Accept order" box: the order being accepted (or null), and the two text boxes in it
   const [acceptOrder, setAcceptOrder] = useState(null);
-  const [pickup, setPickup] = useState("");
-  const [payment, setPayment] = useState("");
+  const [pickupPayment, setPickupPayment] = useState(startPickupPayment("")); // Dec 3: chosen from lists
   const [acceptError, setAcceptError] = useState("");
   const [acceptBusy, setAcceptBusy] = useState(false);
   const [cropPhotos, setCropPhotos] = useState({}); // small Wikipedia photos, like { Tomato: "https://..." }
@@ -225,7 +243,9 @@ function Orders({ user, notify }) {
       setLoading(true);
       setError("");
       try {
-        const options = { page: page, limit: limit, status: status, hidden: showHidden ? "true" : "" };
+        // The tab's statuses, like "declined,cancelled" for the Declined / Cancelled tab
+        const tab = STATUS_TABS.find((t) => t.key === status) || STATUS_TABS[0];
+        const options = { page: page, limit: limit, status: tab.statuses.join(","), hidden: showHidden ? "true" : "" };
         const data = isFarmer
           ? await getReceivedOrders(options) // READ: GET /api/orders/received?page=...
           : await getMyOrders(options); // READ: GET /api/orders/mine?page=...
@@ -281,10 +301,11 @@ function Orders({ user, notify }) {
     document.getElementById("order-results").scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
-  // Switch between my list and the hidden orders. Both start on page 1 with "All" statuses.
+  // Switch between my list and the hidden orders. Hidden orders are always finished, so that view
+  // starts on Completed; my list starts on Pending.
   function toggleHidden() {
     setShowHidden(!showHidden);
-    setStatus("");
+    setStatus(showHidden ? "pending" : "completed");
     setPage(1);
   }
 
@@ -336,7 +357,7 @@ function Orders({ user, notify }) {
     try {
       const result = await hideFinishedOrders(); // POST /api/orders/hide-finished
       notify(`${result.hidden} finished order${result.hidden === 1 ? " is" : "s are"} hidden. Open "Show hidden orders" to see them again.`);
-      setStatus("");
+      setStatus("pending");
       setPage(1);
       setReloadCount((n) => n + 1);
     } catch (err) {
@@ -362,19 +383,15 @@ function Orders({ user, notify }) {
   // ACCEPT has its own box, because the farmer also writes the pickup and payment details
   function askAccept(order) {
     setAcceptOrder(order);
-    setPickup("");
-    setPayment("");
+    setPickupPayment(startPickupPayment(order.town)); // the pickup places of the order's town
     setAcceptError("");
   }
 
   // The farmer pressed "Accept order" inside the box: check the two boxes, then send PATCH
   async function confirmAccept() {
-    if (pickup.trim().length < 5) {
-      setAcceptError("Write where and when the buyer can pick up the crop.");
-      return;
-    }
-    if (payment.trim().length < 5) {
-      setAcceptError("Write how the buyer should pay.");
+    const problem = pickupPaymentProblem(pickupPayment);
+    if (problem) {
+      setAcceptError(problem);
       return;
     }
     setAcceptBusy(true);
@@ -383,7 +400,7 @@ function Orders({ user, notify }) {
       order,
       "accepted",
       `You accepted ${order.buyerName}'s order. They can now see your number and the pickup details.`,
-      { pickupDetails: pickup.trim(), paymentDetails: payment.trim() }
+      { pickupLocation: pickupPayment.pickupLocation, pickupNotes: pickupPayment.pickupNotes.trim(), paymentMethod: pickupPayment.paymentMethod }
     );
     setAcceptBusy(false);
     if (worked) setAcceptOrder(null); // on an error the box stays open, with what was typed
@@ -465,8 +482,9 @@ function Orders({ user, notify }) {
 
   async function confirmKilos() {
     const wanted = Number(kilos);
-    if (!Number.isInteger(wanted) || wanted <= 0) {
-      setKilosError("Enter a whole number of kilos, more than 0.");
+    const problem = kilosProblem(kilos); // Dec 3: decimals like 2.5 kg are OK
+    if (problem) {
+      setKilosError(problem);
       return;
     }
     if (wanted === kilosOrder.quantityKg) {
@@ -525,16 +543,14 @@ function Orders({ user, notify }) {
     );
   }
 
-  // The status buttons: All (12), Waiting (3), Accepted (2), ... The numbers come from the server.
+  // The status buttons: Pending (3), Accepted (2), Completed (5), Declined / Cancelled (1).
+  // The numbers come from the server; the last one adds the declined and cancelled counts.
   const statusButtons =
     totalAll > 0 ? (
       <div className="category-chips" role="group" aria-label="Show orders by status">
-        <button type="button" className="chip" aria-pressed={status === ""} onClick={() => changeStatusFilter("")}>
-          All <span>{totalAll}</span>
-        </button>
-        {Object.keys(STATUS_TEXT).map((key) => (
-          <button key={key} type="button" className="chip" aria-pressed={status === key} onClick={() => changeStatusFilter(key)}>
-            {STATUS_TEXT[key]} <span>{counts[key] || 0}</span>
+        {STATUS_TABS.map((tab) => (
+          <button key={tab.key} type="button" className="chip" aria-pressed={status === tab.key} onClick={() => changeStatusFilter(tab.key)}>
+            {tab.label} <span>{tab.statuses.reduce((sum, s) => sum + (counts[s] || 0), 0)}</span>
           </button>
         ))}
       </div>
@@ -571,11 +587,11 @@ function Orders({ user, notify }) {
         <summary>How do orders work?</summary>
         <ol>
           <li>
-            <strong>Waiting for the farmer</strong>: the buyer sent a request.{" "}
+            <strong>Pending</strong>: the buyer sent a request and is waiting for the farmer.{" "}
             {isFarmer ? "Accept or decline it." : "You can still cancel it."}
           </li>
           <li>
-            <strong>Accepted</strong>: the farmer agreed and wrote the pickup and payment details. Now you both see
+            <strong>Accepted</strong>: the farmer agreed and chose the pickup location and payment method. Now you both see
             each other's contact. It can still be cancelled, but only with a reason, which the other person sees.
           </li>
           <li>
@@ -625,7 +641,7 @@ function Orders({ user, notify }) {
               {showHidden ? (
                 <p>You have no hidden orders.</p>
               ) : totalAll > 0 ? (
-                <p>No orders with this status.</p>
+                <p>No {(STATUS_TABS.find((t) => t.key === status) || STATUS_TABS[0]).label.toLowerCase()} orders.</p>
               ) : isFarmer ? (
                 <p>No one has ordered your crops yet. Buyers find your crops in the Marketplace.</p>
               ) : (
@@ -733,28 +749,7 @@ function Orders({ user, notify }) {
                 {acceptOrder.quantityKg} kg {acceptOrder.crop} for <strong>₱{formatPeso(acceptOrder.total)}</strong>. After you
                 accept, the buyer sees your number and these details. After that you can only cancel it with a reason.
               </p>
-              <div className="field">
-                <label htmlFor="pickup-details">Pickup: where and when</label>
-                <textarea
-                  id="pickup-details"
-                  rows="2"
-                  maxLength={300}
-                  value={pickup}
-                  onChange={(e) => setPickup(e.target.value)}
-                  placeholder="e.g. At my farm in Anilao, Saturday 7 to 10 AM"
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="payment-details">Payment: how to pay</label>
-                <textarea
-                  id="payment-details"
-                  rows="2"
-                  maxLength={300}
-                  value={payment}
-                  onChange={(e) => setPayment(e.target.value)}
-                  placeholder="e.g. Cash on pickup, or GCash 0917 123 4567"
-                />
-              </div>
+              <PickupPaymentFields idPrefix="accept" town={acceptOrder.town} value={pickupPayment} onChange={setPickupPayment} />
               {acceptError && (
                 <p className="form-error" role="alert">
                   {acceptError}
@@ -824,10 +819,10 @@ function Orders({ user, notify }) {
               </p>
               <div className="field">
                 <label htmlFor="order-kilos">Kilos</label>
-                <input id="order-kilos" type="number" inputMode="numeric" min="1" step="1" value={kilos} onChange={(e) => setKilos(e.target.value)} />
+                <input id="order-kilos" type="number" inputMode="decimal" min="0" step="0.01" value={kilos} onChange={(e) => setKilos(e.target.value)} />
               </div>
               <p className="offer-total">
-                New total: <strong>₱{formatPeso(Number(kilos) > 0 ? Number(kilos) * kilosOrder.pricePerKg : 0)}</strong>
+                New total: <strong>₱{formatPeso(Number(kilos) > 0 ? Math.round(Number(kilos) * kilosOrder.pricePerKg * 100) / 100 : 0)}</strong>
               </p>
               {kilosError && (
                 <p className="form-error" role="alert">

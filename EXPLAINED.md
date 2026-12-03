@@ -1165,3 +1165,43 @@ GET   /api/users/:id/photo    -> the picture itself (public, like listing photos
 - Pressing an icon does the same as the old button (Accept and the others still open their "Are you sure?" box). The buttons column is narrower now (150 px), so the other columns get more room.
 
 Tests (local emulators): 25 new API checks (errors, picture saved and served, name copied into listings/orders/follows/requests/chats, remove picture, role can't change) and 71 new screen checks on a laptop and a phone.
+
+## 27. Tabs, pickup and payment lists, and kilos with decimals (Dec 3, evening)
+
+Juan's list: My Listings and Following get tabs, the farmer's Send Offer chooses the pickup place and payment from lists, kilos may have decimals, and the Orders tabs are simpler.
+
+### My Listings: Active and Sold Out tabs (`pages/MyListings.js`)
+
+- **Active** = listings for sale now (`status: "available"`). **Sold Out** = listings at 0 kg, or ones the farmer marked as sold (`status: "sold"`). Each tab shows its count.
+- A listing moves to Sold Out **by itself** when its stock reaches 0 kg: the server already sets `status: "sold"` when an order or an accepted offer takes the last kilos (orders.js, messages.js), and the page reloads in real time (the `user_<uid>` signal). If the order is declined or cancelled, the kilos come back and it moves back to Active.
+- Nothing is lost: a sold-out listing keeps all its information and has **Restock**. After posting or restocking, the page opens the Active tab.
+
+### Following: Crops and Farmers tabs (`pages/Following.js`)
+
+- **Crops** = the single listings you follow. **Farmers** = the farmers you follow. Each tab has its count and Unfollow.
+- A **search box** filters the open tab: crops by title, crop, farmer or town; farmers by name or town. Capital letters don't matter.
+- The tab is in the address: `/following?tab=farmers`. The dashboard's "Farmers you follow" opens that tab.
+- The "Find crops on the Marketplace" button shows only on the Crops tab.
+
+### Pickup location, pickup notes and payment method (`components/PickupPaymentFields.js`, `server/pickup.js`)
+
+- Instead of typing, the farmer **chooses**:
+  - **Pickup location**, from a list made from the listing's town: My farm in Oton, Oton public market, Oton plaza, Oton municipal hall, Barangay hall in Oton, or Other place (see pickup notes).
+  - **Pickup notes** (optional): extra directions, like "Saturday 7 to 10 AM, near the church". With "Other place", the notes are required, because they say where.
+  - **Payment method**: Cash on pickup, GCash, Maya or Bank transfer.
+- The same fields are used in **Send offer** (Messages) and in **Accept order** (Orders), so both work the same way.
+- The server checks the choice against the SAME lists (`readPickupPayment()` in pickup.js): 400 "Choose a pickup location from the list." / "Choose a payment method from the list." It saves `pickupLocation`, `pickupNotes` and `paymentMethod`, plus the two text lines every order already had (`pickupDetails`, `paymentDetails`), so older orders still show correctly.
+- The offer card and the order details show **Pickup location**, **Pickup notes** and **Payment method**.
+
+### Kilos with decimals (`server/kilos.js`, `kilosProblem()` in constants.js)
+
+- Kilos may now be like **1.5, 2.25 or 0.75 kg** everywhere: listings, Add to cart, the cart, Change kilos, offers and buyer requests.
+- The rule: more than 0, at most 100,000, and **at most 2 decimal places** (0.333 kg is not allowed). The browser checks it to show a message right away; the server checks it again with `isKilos()` and answers 400 if it is wrong.
+- **Why round?** Computers store decimals a tiny bit off (0.1 + 0.2 = 0.30000000000000004). So after every add or subtract of kilos, and every total, we round to 2 places (`roundTwo()`), and the stock never becomes 4.999999 kg.
+
+### Orders tabs (`pages/Orders.js`)
+
+- No "All" tab. The tabs are **Pending, Accepted, Completed, Declined / Cancelled**, and Pending opens first. "Waiting for the farmer" is now called **Pending** everywhere.
+- Declined and Cancelled share ONE tab. React asks the server for both at once: `GET /api/orders/mine?status=declined,cancelled` (the server now accepts several statuses separated by commas).
+
+Tests (local emulators): 36 new API checks and 86 new screen checks on a laptop and a phone.

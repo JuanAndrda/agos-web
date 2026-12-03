@@ -52,13 +52,21 @@ function OfferCard({ message, mine, isBuyer, busy, onAnswer }) {
         {offer.quantityKg} kg × ₱{formatPeso(offer.pricePerKg)} = <strong>₱{formatPeso(offer.total)}</strong>
       </p>
       <dl className="offer-details">
+        {/* Dec 3: the place, the notes and the payment method were chosen from lists.
+            Older offers only have the two lines of text. */}
         <div>
-          <dt>Pickup</dt>
-          <dd>{offer.pickupDetails}</dd>
+          <dt>Pickup location</dt>
+          <dd>{offer.pickupLocation || offer.pickupDetails}</dd>
         </div>
+        {offer.pickupNotes && (
+          <div>
+            <dt>Pickup notes</dt>
+            <dd>{offer.pickupNotes}</dd>
+          </div>
+        )}
         <div>
-          <dt>Payment</dt>
-          <dd>{offer.paymentDetails}</dd>
+          <dt>Payment method</dt>
+          <dd>{offer.paymentMethod || offer.paymentDetails}</dd>
         </div>
       </dl>
       <p className="offer-status">{OFFER_STATUS[offer.status]}</p>

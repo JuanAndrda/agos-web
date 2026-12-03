@@ -4821,3 +4821,57 @@ select,
     transform: translate(0, 0);
   }
 }
+
+/* =========================================================
+   Dec 3 (evening): tabs with a count, pickup notes row, Following tabs + search
+   ========================================================= */
+/* The grey number next to a tab name, like "Active 4" */
+.tab-total {
+  display: inline-block;
+  min-width: 22px;
+  margin-left: 6px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 20px;
+  text-align: center;
+}
+.tab.active .tab-total {
+  background: var(--brand-soft);
+  border-color: var(--brand-line);
+  color: var(--brand-strong);
+}
+/* Pickup notes take the whole width of the details box */
+.order-details-wide {
+  grid-column: 1 / -1;
+}
+/* Following: the tabs and the search box on one line (the search goes under on a phone) */
+.follow-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 20px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--border);
+}
+.follow-toolbar .tabs {
+  margin-bottom: -1px;
+  border-bottom: none;
+}
+.follow-search {
+  flex: 0 1 320px;
+  margin-bottom: 8px;
+}
+.follow-search input {
+  min-height: 40px;
+}
+@media (max-width: 600px) {
+  .follow-search {
+    flex-basis: 100%;
+    order: 2;
+  }
+}

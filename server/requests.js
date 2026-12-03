@@ -16,6 +16,7 @@ import { requireLogin, requireBuyer } from "./auth.js";
 import { findCrop } from "./crops.js";
 import { tellPages } from "./live.js";
 import { notify, peso } from "./notifications.js";
+import { isKilos, KILOS_ERROR, roundTwo } from "./kilos.js";
 
 const router = express.Router();
 
@@ -43,8 +44,8 @@ function findProblems(f) {
   if ("crop" in f && !(typeof f.crop === "string" && findCrop(f.crop) && findCrop(f.crop).name === f.crop)) {
     problems.push("Choose a crop from our crop list.");
   }
-  if ("quantityKg" in f && !(Number.isInteger(f.quantityKg) && f.quantityKg > 0 && f.quantityKg <= 100000)) {
-    problems.push("Quantity must be a whole number of kilos, from 1 to 100,000.");
+  if ("quantityKg" in f && !isKilos(f.quantityKg)) {
+    problems.push("Quantity must be more than 0 kg and at most 100,000 kg, with at most 2 decimal places.");
   }
   if ("maxPricePerKg" in f && f.maxPricePerKg !== null && !(f.maxPricePerKg > 0 && f.maxPricePerKg <= 10000)) {
     problems.push("Highest price must be more than ₱0 and at most ₱10,000 per kg, or left empty.");

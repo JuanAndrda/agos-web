@@ -54,6 +54,10 @@ function MyListings({ user, notify }) {
   // or the Back button doesn't open the form again.
   const [searchParams, setSearchParams] = useSearchParams();
   const [startCrop, setStartCrop] = useState("");
+  // Dec 3 (Juan's ask): two tabs. "active" = for sale now, "sold" = sold out (0 kg left) or marked
+  // as sold. A listing moves to Sold Out BY ITSELF when its stock reaches 0 kg: the server sets its
+  // status to "sold" (orders.js, messages.js) and this page reloads in real time.
+  const [tab, setTab] = useState("active");
   useEffect(() => {
     const crop = searchParams.get("newCrop");
     if (crop) {
@@ -143,6 +147,8 @@ function MyListings({ user, notify }) {
       console.error(err);
       throw err; // ListingForm catches it and shows the message, like "Only farmers can do this." (403)
     }
+    // A new or restocked listing is for sale, so show the Active tab (an edit keeps the tab)
+    if (formMode === "add" || restocking) setTab("active");
     setFormMode(null);
     setStartCrop("");
     loadListings();
@@ -192,6 +198,10 @@ function MyListings({ user, notify }) {
     setToDelete(null);
   }
 
+  // The listings of the open tab
+  const activeCount = listings.filter((l) => l.status === "available").length;
+  const shownListings = listings.filter((l) => (tab === "active" ? l.status === "available" : l.status !== "available"));
+
   return (
     <section>
       <header className="page-header">
@@ -235,12 +245,30 @@ function MyListings({ user, notify }) {
         </div>
       )}
 
+      {/* The two tabs, with how many listings each one has */}
       {!loading && !error && listings.length > 0 && (
+        <div className="tabs" role="tablist" aria-label="My listings">
+          <button type="button" role="tab" aria-selected={tab === "active"} className={tab === "active" ? "tab active" : "tab"} onClick={() => setTab("active")}>
+            Active <span className="tab-total">{activeCount}</span>
+          </button>
+          <button type="button" role="tab" aria-selected={tab === "sold"} className={tab === "sold" ? "tab active" : "tab"} onClick={() => setTab("sold")}>
+            Sold Out <span className="tab-total">{listings.length - activeCount}</span>
+          </button>
+        </div>
+      )}
+
+      {!loading && !error && listings.length > 0 && shownListings.length === 0 && (
+        <div className="empty">
+          <p>{tab === "active" ? "Nothing is for sale right now. Restock a listing from the Sold Out tab, or post a new crop." : "No sold out listings yet. When a listing reaches 0 kg, it moves here."}</p>
+        </div>
+      )}
+
+      {!loading && !error && shownListings.length > 0 && (
         // One ROW per listing (a farmer manages a list, so rows are easier to scan than cards).
         // On a laptop the row is: photo + crop | price | stock | town | buttons.
         // On a phone App.css stacks the parts on top of each other.
         <ul className="manage-list">
-          {listings.map((listing) => {
+          {shownListings.map((listing) => {
             const busy = busyId === listing.id;
             const sold = listing.status === "sold";
             // The server tells us how many orders are still open on this listing (GET /api/listings/mine)

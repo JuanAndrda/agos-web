@@ -35,6 +35,8 @@ import { cleanCropName } from "./crops.js";
 import { tellPages } from "./live.js";
 import { notify, peso, soldOutNote, itemName } from "./notifications.js";
 import { personInfo, userPhotoUrl } from "./profile.js";
+import { isKilos, KILOS_ERROR, roundTwo } from "./kilos.js";
+import { readPickupPayment } from "./pickup.js";
 
 const router = express.Router();
 const MAX_TEXT = 1000; // the longest message, in characters
@@ -218,21 +220,24 @@ router.post("/with/:otherId", requireLogin, async (req, res) => {
 });
 
 // ---- POST /api/messages/with/:otherId/offers: the farmer sends an offer ----
-// React sends { listingId, quantityKg, pricePerKg, pickupDetails, paymentDetails }.
+// React sends { listingId, quantityKg, pricePerKg, pickupLocation, pickupNotes, paymentMethod }.
+// Dec 3: the pickup place and the payment method are chosen from lists (pickup.js). The older
+// free-text form { pickupDetails, paymentDetails } still works for anyone still sending it.
 // The stock is NOT taken yet: it is checked and lowered when the buyer accepts.
 router.post("/with/:otherId/offers", requireLogin, requireFarmer, async (req, res) => {
   const body = req.body || {};
   const quantityKg = Number(body.quantityKg);
   const pricePerKg = Number(body.pricePerKg);
+  const structured = body.pickupLocation !== undefined || body.paymentMethod !== undefined; // the Dec 3 lists
   const pickupDetails = String(body.pickupDetails || "").trim();
   const paymentDetails = String(body.paymentDetails || "").trim();
   // 1. Check the data
   const problems = [];
   if (typeof body.listingId !== "string" || body.listingId === "") problems.push("Choose one of your listings.");
-  if (!Number.isInteger(quantityKg) || quantityKg <= 0) problems.push("Quantity must be a whole number of kilos, more than 0.");
+  if (!isKilos(quantityKg)) problems.push(KILOS_ERROR);
   if (!(pricePerKg > 0 && pricePerKg <= 10000)) problems.push("Price must be more than ₱0 and at most ₱10,000 per kg.");
-  if (pickupDetails.length < 5 || pickupDetails.length > 300) problems.push("Write where and when the buyer can pick up the crop (5 to 300 characters).");
-  if (paymentDetails.length < 5 || paymentDetails.length > 300) problems.push("Write how the buyer should pay (5 to 300 characters).");
+  if (!structured && (pickupDetails.length < 5 || pickupDetails.length > 300)) problems.push("Write where and when the buyer can pick up the crop (5 to 300 characters).");
+  if (!structured && (paymentDetails.length < 5 || paymentDetails.length > 300)) problems.push("Write how the buyer should pay (5 to 300 characters).");
   if (problems.length > 0) return res.status(400).json({ error: problems.join(" ") }); // 400
 
   try {
@@ -249,6 +254,12 @@ router.post("/with/:otherId/offers", requireLogin, requireFarmer, async (req, re
     if (quantityKg > listing.quantityKg) {
       return res.status(409).json({ error: `You only have ${listing.quantityKg} kg of ${cleanCropName(listing.crop)} left.` }); // 409
     }
+    // The pickup place list depends on the listing's town, so it is checked here (pickup.js)
+    let choice = { pickupDetails: pickupDetails, paymentDetails: paymentDetails };
+    if (structured) {
+      choice = readPickupPayment(body, listing.town);
+      if (choice.error) return res.status(400).json({ error: choice.error }); // 400
+    }
     // 3. Save the offer as a message
     const offer = {
       listingId: listingDoc.id,
@@ -257,8 +268,13 @@ router.post("/with/:otherId/offers", requireLogin, requireFarmer, async (req, re
       quantityKg: quantityKg,
       pricePerKg: pricePerKg,
       total: Math.round(quantityKg * pricePerKg * 100) / 100, // rounded to centavos
-      pickupDetails: pickupDetails,
-      paymentDetails: paymentDetails,
+      // Dec 3: the chosen place, notes and payment method (empty for older offers), and the two
+      // lines of text every order shows
+      pickupLocation: choice.pickupLocation || "",
+      pickupNotes: choice.pickupNotes || "",
+      paymentMethod: choice.paymentMethod || "",
+      pickupDetails: choice.pickupDetails,
+      paymentDetails: choice.paymentDetails,
       status: "open", // open -> accepted / declined (buyer) or withdrawn (farmer)
       orderId: null,
     };
@@ -351,6 +367,9 @@ router.patch("/with/:otherId/offers/:messageId", requireLogin, async (req, res) 
         status: "accepted",
         pickupDetails: offer.pickupDetails,
         paymentDetails: offer.paymentDetails,
+        pickupLocation: offer.pickupLocation || "",
+        pickupNotes: offer.pickupNotes || "",
+        paymentMethod: offer.paymentMethod || "",
         fromOffer: true, // so the Orders page can say "From an offer in Messages"
         createdAt: FieldValue.serverTimestamp(),
       });

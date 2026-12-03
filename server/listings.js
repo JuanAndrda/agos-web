@@ -15,6 +15,7 @@ import { tellPages } from "./live.js";
 import { notify, peso, itemName } from "./notifications.js";
 import { checkPhoto, checkThumb, photoUrl } from "./photos.js";
 import { userPhotoUrl } from "./profile.js";
+import { isKilos, KILOS_ERROR, roundTwo } from "./kilos.js";
 
 // NOTIFICATIONS for the buyers who follow this farmer or this one listing:
 //   "new"     a new crop      -> the farmer's followers
@@ -96,8 +97,8 @@ function findProblems(f) {
   if ("crop" in f && !(typeof f.crop === "string" && findCrop(f.crop) && findCrop(f.crop).name === f.crop)) {
     problems.push("Choose a crop from our crop list.");
   }
-  if ("quantityKg" in f && !(f.quantityKg > 0 && f.quantityKg <= 100000)) {
-    problems.push("Quantity must be more than 0 kg and at most 100,000 kg.");
+  if ("quantityKg" in f && !isKilos(f.quantityKg)) {
+    problems.push("Quantity must be more than 0 kg and at most 100,000 kg, with at most 2 decimal places.");
   }
   if ("pricePerKg" in f && !(f.pricePerKg > 0 && f.pricePerKg <= 10000)) {
     problems.push("Price must be more than ₱0 and at most ₱10,000 per kg.");

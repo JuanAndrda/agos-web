@@ -19,6 +19,8 @@ import { tellPages } from "./live.js";
 import { photoUrl } from "./photos.js";
 import { sendOrderNotice } from "./messages.js";
 import { notify, peso, soldOutNote, itemName } from "./notifications.js";
+import { isKilos, KILOS_ERROR, roundTwo } from "./kilos.js";
+import { readPickupPayment } from "./pickup.js";
 
 const router = express.Router();
 const MAX_ITEMS = 20; // the most different listings in one checkout
@@ -82,9 +84,9 @@ router.post("/", requireLogin, requireBuyer, async (req, res) => {
     if (!item || typeof item.listingId !== "string" || item.listingId === "") {
       return res.status(400).json({ error: "Each item in the cart needs a listing." });
     }
-    // Whole kilos only (1, 2, 5...), so the stock never becomes a number like 4.999999
-    if (!Number.isInteger(item.quantityKg) || item.quantityKg <= 0) {
-      return res.status(400).json({ error: "Order quantity must be a whole number of kilos, more than 0." });
+    // Dec 3: kilos may have up to 2 decimals (1.5 kg, 0.75 kg), see kilos.js
+    if (!isKilos(item.quantityKg)) {
+      return res.status(400).json({ error: KILOS_ERROR });
     }
   }
   const ids = items.map((item) => item.listingId);
@@ -213,9 +215,11 @@ async function sendOrderPage(req, res, field, errorText) {
   if (pageQuery.error) {
     return res.status(400).json({ error: pageQuery.error }); // 400 Bad Request
   }
+  // ?status=pending, or (Dec 3) several at once: ?status=declined,cancelled for the combined tab
   const status = String(req.query.status || "");
-  if (status !== "" && !STATUSES.includes(status)) {
-    return res.status(400).json({ error: `status must be one of ${STATUSES.join(", ")}.` }); // 400
+  const wanted = status === "" ? [] : status.split(",");
+  if (wanted.some((s) => !STATUSES.includes(s))) {
+    return res.status(400).json({ error: `status must be one or more of ${STATUSES.join(", ")}.` }); // 400
   }
 
   // ?hidden=true shows the orders this person HID from their list (see PATCH /:id/hidden below).
@@ -238,7 +242,7 @@ async function sendOrderPage(req, res, field, errorText) {
     for (const order of all) counts[order.status] = (counts[order.status] || 0) + 1;
 
     // 4. Filter by status, cut out the page, and answer: 200 OK
-    const matching = status ? all.filter((o) => o.status === status) : all;
+    const matching = wanted.length > 0 ? all.filter((o) => wanted.includes(o.status)) : all;
     const result = paginate(matching, pageQuery.page, pageQuery.limit);
     res.status(200).json({
       orders: result.items,
@@ -365,13 +369,16 @@ router.patch("/:id", requireLogin, async (req, res) => {
   if (!["accepted", "declined", "cancelled", "completed"].includes(status)) {
     return res.status(400).json({ error: 'Status must be "accepted", "declined", "cancelled" or "completed".' }); // 400
   }
-  // Accepting needs the pickup and payment details (5 to 300 characters each)
+  // Accepting needs the pickup and payment details. Dec 3: React sends them as choices from lists
+  // { pickupLocation, pickupNotes, paymentMethod } (checked in the transaction below, because the
+  // places depend on the order's town). The older free text (5 to 300 characters each) still works.
+  const structured = body.pickupLocation !== undefined || body.paymentMethod !== undefined;
   const pickupDetails = String(body.pickupDetails || "").trim();
   const paymentDetails = String(body.paymentDetails || "").trim();
-  if (status === "accepted" && (pickupDetails.length < 5 || pickupDetails.length > 300)) {
+  if (status === "accepted" && !structured && (pickupDetails.length < 5 || pickupDetails.length > 300)) {
     return res.status(400).json({ error: "Write where and when the buyer can pick up the crop (5 to 300 characters)." }); // 400
   }
-  if (status === "accepted" && (paymentDetails.length < 5 || paymentDetails.length > 300)) {
+  if (status === "accepted" && !structured && (paymentDetails.length < 5 || paymentDetails.length > 300)) {
     return res.status(400).json({ error: "Write how the buyer should pay (5 to 300 characters)." }); // 400
   }
   const reason = String(body.reason || "").trim();
@@ -439,7 +446,11 @@ router.patch("/:id", requireLogin, async (req, res) => {
       //   2. The order remembers stockReturned: true, and we never put kilos back when it is true.
       const orderChanges = { status: status, changedBy: isFarmer ? "farmer" : "buyer", changedAt: FieldValue.serverTimestamp() };
       if (reason) orderChanges.statusReason = reason;
-      if (status === "accepted") {
+      if (status === "accepted" && structured) {
+        const choice = readPickupPayment(body, data.town); // pickup.js
+        if (choice.error) return { status: 400, error: choice.error };
+        Object.assign(orderChanges, choice); // pickupLocation, pickupNotes, paymentMethod + the 2 text lines
+      } else if (status === "accepted") {
         orderChanges.pickupDetails = pickupDetails;
         orderChanges.paymentDetails = paymentDetails;
       }
@@ -501,8 +512,8 @@ router.patch("/:id", requireLogin, async (req, res) => {
 //   5 kg -> 2 kg: 3 kilos go back to the listing
 router.patch("/:id/quantity", requireLogin, requireBuyer, async (req, res) => {
   const quantityKg = req.body && req.body.quantityKg;
-  if (!Number.isInteger(quantityKg) || quantityKg <= 0) {
-    return res.status(400).json({ error: "Enter a whole number of kilos, more than 0." }); // 400
+  if (!isKilos(quantityKg)) {
+    return res.status(400).json({ error: KILOS_ERROR }); // 400 (up to 2 decimals, see kilos.js)
   }
   try {
     const result = await adminDb.runTransaction(async (transaction) => {
@@ -514,7 +525,7 @@ router.patch("/:id/quantity", requireLogin, requireBuyer, async (req, res) => {
       if (data.status !== "pending") {
         return { status: 409, error: `This order is already ${data.status}, so its kilos can't change. Message the farmer instead.` };
       }
-      const difference = quantityKg - data.quantityKg; // more (+) or fewer (-) kilos
+      const difference = roundTwo(quantityKg - data.quantityKg); // more (+) or fewer (-) kilos
       let soldOut = null; // the farmer's "Sold out" note, if the listing reaches 0 kg
       if (difference === 0) return { status: 400, error: "That's the same number of kilos." };
       const listing = await transaction.get(adminDb.collection("listings").doc(data.listingId));

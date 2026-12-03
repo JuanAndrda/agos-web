@@ -23,7 +23,7 @@ import ErrorMessage from "../components/ErrorMessage";
 import Avatar from "../components/Avatar";
 
 const STATUS_TEXT = {
-  pending: "Waiting",
+  pending: "Pending",
   accepted: "Accepted",
   declined: "Declined",
   cancelled: "Cancelled",
@@ -257,7 +257,7 @@ function BuyerDashboard({ data, photos, psa }) {
           )}
         </Panel>
 
-        <Panel title="Farmers you follow" link="/following">
+        <Panel title="Farmers you follow" link="/following?tab=farmers">
           {data.following.length === 0 ? (
             <p className="empty empty-inline">You don't follow any farmers yet.</p>
           ) : (

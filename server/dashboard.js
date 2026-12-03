@@ -159,7 +159,7 @@ async function buyerDashboard(user) {
       acceptedOrders: counts.accepted,
       completedOrders: counts.completed,
       spent: Math.round(sumTotals(orders) * 100) / 100, // accepted + completed, in pesos
-      kgBought: orders.filter((o) => o.status === "accepted" || o.status === "completed").reduce((sum, o) => sum + o.quantityKg, 0),
+      kgBought: Math.round(orders.filter((o) => o.status === "accepted" || o.status === "completed").reduce((sum, o) => sum + o.quantityKg, 0) * 100) / 100,
       following: followed.length,
       followingListings: savedSnap.size,
       // Dec 3: every crop for sale on the Marketplace right now (with kilos left)

@@ -19,7 +19,7 @@ import { Link } from "react-router-dom";
 import { placeOrders } from "../services/ordersService";
 import { getListing } from "../services/listingsService";
 import { listenForChanges } from "../services/liveService";
-import { formatPeso } from "../constants";
+import { formatPeso, kilosProblem } from "../constants";
 import { getCropPhotos } from "../services/wikipediaService";
 import CropThumb from "../components/CropThumb";
 import ErrorMessage from "../components/ErrorMessage";
@@ -31,7 +31,8 @@ function checkItem(item, check) {
   if (check && check.gone) return "The farmer deleted this listing. Remove it to send the rest.";
   if (check && check.soldOut) return "This crop is sold out now. Remove it to send the rest.";
   const kilos = item.quantityKg;
-  if (!Number.isInteger(kilos) || kilos <= 0) return "Enter whole kilos, more than 0.";
+  const problem = kilosProblem(kilos); // Dec 3: up to 2 decimals, like 1.5 kg
+  if (problem) return problem;
   if (kilos > item.listing.quantityKg) return `Only ${item.listing.quantityKg} kg left.`;
   return "";
 }
@@ -261,10 +262,10 @@ function Cart({ cart, setCart, notify }) {
                     <input
                       id={inputId}
                       type="number"
-                      min="1"
+                      min="0"
                       max={listing.quantityKg}
-                      step="1"
-                      inputMode="numeric"
+                      step="0.01"
+                      inputMode="decimal"
                       // An empty box is saved as 0, so checkItem() asks for a number
                       value={item.quantityKg || ""}
                       disabled={check.gone || check.soldOut}

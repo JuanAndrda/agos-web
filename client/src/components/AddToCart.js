@@ -2,6 +2,7 @@
 // It checks the number BEFORE adding: more than 0, a whole number, and not more than the stock.
 // The server checks the same things again at checkout, because the stock can change.
 import { useState } from "react";
+import { kilosProblem, roundTwo } from "../constants";
 
 // cart and setCart are props from App.js (through ListingDetails.js)
 function AddToCart({ listing, cart, setCart }) {
@@ -12,14 +13,15 @@ function AddToCart({ listing, cart, setCart }) {
   // Is this listing in the cart already? find() gives the item, or undefined if it isn't there
   const itemInCart = cart.find((item) => item.listing.id === listing.id);
   const inCart = itemInCart ? itemInCart.quantityKg : 0; // kilos already in the cart
-  const left = listing.quantityKg - inCart; // what the buyer can still add
+  const left = roundTwo(listing.quantityKg - inCart); // what the buyer can still add (rounded: 2 decimals)
   const inputId = `kilos-${listing.id}`;
 
   function handleAdd() {
     const wanted = Number(kilos);
     setAdded("");
-    if (kilos === "" || !Number.isInteger(wanted) || wanted <= 0) {
-      setError("Enter whole kilos, like 5.");
+    const problem = kilosProblem(kilos); // Dec 3: decimals like 1.5 kg are OK (constants.js)
+    if (problem) {
+      setError(problem);
     } else if (wanted > left) {
       setError(inCart > 0 ? `Only ${left} kg more is left (${inCart} kg is in your cart).` : `Only ${left} kg left.`);
     } else {
@@ -27,7 +29,7 @@ function AddToCart({ listing, cart, setCart }) {
         // Already in the cart: add the new kilos to that item
         setCart(
           cart.map((item) =>
-            item.listing.id === listing.id ? { listing: item.listing, quantityKg: item.quantityKg + wanted } : item
+            item.listing.id === listing.id ? { ...item, quantityKg: roundTwo(item.quantityKg + wanted) } : item
           )
         );
       } else {
@@ -53,10 +55,10 @@ function AddToCart({ listing, cart, setCart }) {
         <input
           id={inputId}
           type="number"
-          min="1"
+          min="0"
           max={left}
-          step="1"
-          inputMode="numeric"
+          step="0.01"
+          inputMode="decimal"
           value={kilos}
           onChange={(e) => setKilos(e.target.value)}
           aria-invalid={Boolean(error)}

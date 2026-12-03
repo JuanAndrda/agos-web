@@ -13,7 +13,7 @@ import { getCrops } from "../services/cropsService";
 import { listenForChanges } from "../services/liveService";
 import { getCropPhotos } from "../services/wikipediaService";
 import CropThumb from "../components/CropThumb";
-import { TOWNS, formatPeso, cropLink } from "../constants";
+import { TOWNS, formatPeso, cropLink, kilosProblem } from "../constants";
 import CropPicker from "../components/CropPicker";
 import SearchSelect from "../components/SearchSelect";
 import Loading from "../components/Loading";
@@ -38,9 +38,8 @@ function formatDate(text) {
 function checkForm(form) {
   const errors = {};
   if (!form.crop) errors.crop = "Choose the crop you need.";
-  const kg = Number(form.quantityKg);
   if (!form.quantityKg) errors.quantityKg = "Enter how many kilos you need.";
-  else if (!Number.isInteger(kg) || kg <= 0 || kg > 100000) errors.quantityKg = "Use a whole number of kilos, from 1 to 100,000.";
+  else if (kilosProblem(form.quantityKg)) errors.quantityKg = kilosProblem(form.quantityKg); // Dec 3: decimals OK
   if (form.maxPricePerKg !== "") {
     const price = Number(form.maxPricePerKg);
     if (!(price > 0 && price <= 10000)) errors.maxPricePerKg = "Use a price above ₱0 and up to ₱10,000, or leave it empty.";
@@ -235,7 +234,7 @@ function Requests({ user, notify }) {
           <div className="form-row-2">
             <div className="field">
               <label htmlFor="req-kg">Kilos</label>
-              <input id="req-kg" type="number" inputMode="numeric" min="1" step="1" value={form.quantityKg} onChange={(e) => setField("quantityKg", e.target.value)} placeholder="e.g. 50" aria-invalid={Boolean(errors.quantityKg)} aria-describedby={errors.quantityKg ? "req-quantityKg-error" : undefined} />
+              <input id="req-kg" type="number" inputMode="decimal" min="0" step="0.01" value={form.quantityKg} onChange={(e) => setField("quantityKg", e.target.value)} placeholder="e.g. 50" aria-invalid={Boolean(errors.quantityKg)} aria-describedby={errors.quantityKg ? "req-quantityKg-error" : undefined} />
               {fieldError("quantityKg")}
             </div>
             <div className="field">
