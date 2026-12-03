@@ -60,9 +60,59 @@ const WIKI_TITLES = {
   Canistel: "Pouteria campechiana",
 };
 
-// Returns { title, description, photo, link }, or null if Wikipedia has no page for it
-export async function getCropInfo(cropName) {
+// ---- Dec 3 (speed): remember Wikipedia's answers ----
+// Before, EVERY page asked Wikipedia again for every crop photo. Now we remember each answer:
+//   1. in memory (the "saved" object), while the tab is open, and
+//   2. in the browser's localStorage for 7 days, so the next visit needs no Wikipedia request.
+// Crop photos almost never change, so a 7-day-old answer is fine.
+const SEVEN_DAYS = 7 * 24 * 60 * 60 * 1000;
+const saved = {}; // title -> a Promise of the info (so 2 pages asking at once share ONE request)
+
+function readStored(title) {
+  try {
+    const stored = JSON.parse(localStorage.getItem("agos-wiki-" + title));
+    if (stored && Date.now() - stored.at < SEVEN_DAYS) return stored;
+  } catch {
+    // broken or blocked localStorage: just ask Wikipedia
+  }
+  return null;
+}
+
+function store(title, info) {
+  try {
+    localStorage.setItem("agos-wiki-" + title, JSON.stringify({ at: Date.now(), info: info }));
+  } catch {
+    // the browser storage is full or blocked: it still works, just without remembering
+  }
+}
+
+// Wikipedia's photo addresses end with the width, like ".../320px-Tomato_je.jpg".
+// sizedPhoto() asks for another width: 250 px for small thumbnails, 500 px for big pictures.
+// It never asks for more than the original photo has (Wikipedia can't make a photo bigger).
+export function sizedPhoto(info, width) {
+  if (!info || !info.photo) return "";
+  if (info.originalWidth && info.originalWidth <= width) return info.original || info.photo;
+  return info.photo.replace(/\/\d+px-([^/]+)$/, `/${width}px-$1`);
+}
+
+// Returns { title, description, photo, original, originalWidth, link }, or null if Wikipedia
+// has no page for it
+export function getCropInfo(cropName) {
   const title = WIKI_TITLES[cropName] || cropName;
+  if (saved[title]) return saved[title]; // asked already while this tab is open
+  const stored = readStored(title);
+  if (stored) {
+    saved[title] = Promise.resolve(stored.info);
+    return saved[title];
+  }
+  saved[title] = askWikipedia(title).catch((err) => {
+    delete saved[title]; // a failure is not remembered, so the next page can try again
+    throw err;
+  });
+  return saved[title];
+}
+
+async function askWikipedia(title) {
   const url = "https://en.wikipedia.org/api/rest_v1/page/summary/" + encodeURIComponent(title);
 
   let response;
@@ -74,6 +124,7 @@ export async function getCropInfo(cropName) {
 
   // Check the status code, like in the Dog API activity
   if (response.status === 404) {
+    store(title, null);
     return null; // 404 Not Found: Wikipedia has no page with that title
   }
   if (!response.ok) {
@@ -81,19 +132,18 @@ export async function getCropInfo(cropName) {
     throw new Error("Wikipedia isn't answering right now. Please try again.");
   }
 
-  // 200 OK: read the JSON. Wikipedia sends a lot; we keep only the 4 things we show.
+  // 200 OK: read the JSON. Wikipedia sends a lot; we keep only what we show.
   const data = await response.json();
-  let photo = "";
-  if (data.thumbnail) photo = data.thumbnail.source; // some pages have no photo
-  let link = "";
-  if (data.content_urls) link = data.content_urls.desktop.page;
-
-  return {
+  const info = {
     title: data.title,
     description: data.extract,
-    photo: photo,
-    link: link,
+    photo: data.thumbnail ? data.thumbnail.source : "", // some pages have no photo
+    original: data.originalimage ? data.originalimage.source : "",
+    originalWidth: data.originalimage ? data.originalimage.width : 0,
+    link: data.content_urls ? data.content_urls.desktop.page : "",
   };
+  store(title, info);
+  return info;
 }
 
 // Gets the photos of many crops and returns them like
@@ -102,7 +152,9 @@ export async function getCropInfo(cropName) {
 //   1. we ask for each Wikipedia PAGE only once (the 3 papayas share the "Papaya" page), and
 //   2. Promise.all sends those requests at the same time and waits until all of them are back.
 // If one photo fails, we just skip it, so that card shows a letter and the rest still work.
-export async function getCropPhotos(crops) {
+// "width" (Dec 3): how wide the photos should be. 250 px for small thumbnails (Orders, Demand),
+// 330 px for cards (the default), 500 px for the big pictures on Home.
+export async function getCropPhotos(crops, width = 330) {
   // 1. The different page titles we need, like ["Tomato", "Papaya", ...]
   const titles = [];
   for (const crop of crops) {
@@ -124,7 +176,7 @@ export async function getCropPhotos(crops) {
   const photos = {};
   for (const crop of crops) {
     const info = results[titles.indexOf(WIKI_TITLES[crop] || crop)];
-    if (info && info.photo) photos[crop] = info.photo;
+    if (info && info.photo) photos[crop] = sizedPhoto(info, width);
   }
   return photos;
 }

@@ -886,3 +886,56 @@ We reuse the live signals from Dec 2 (`live.js`, `liveService.js`). After every 
 | Help and documentation | Empty states explain the next step ("Open a listing and press Message farmer") |
 
 **Tested (emulators):** 72 API checks (details, profile, follow, requests, messages, offers including the stock check, dashboards, 400/401/403/404/409) and 51 browser checks at 1366 px and 390 px (dashboards, clickable cards, profile, Following, request form, Demand, a message and an offer arriving live in another window, accepting it, no sideways scroll, no console errors).
+
+## 22. Cleaner top bar, a Home page with real crops, faster pages, crop pictures (Dec 3)
+
+Goal: the site should look less empty and feel faster, without new features to learn. Nothing that worked before was removed.
+
+### 1. The top bar (`Navbar.js`)
+
+- The page links are now ONE list called `PAGES`. Each page has a long label (laptop), a short label (phone), a small SVG icon, and the roles that see it. The bar shows `PAGES.filter(page => page.roles.includes(user.role))`, so a farmer sees My Listings and Demand, and a buyer sees Requests.
+- **Laptop:** logo on the left, the page links in the middle (`justify-content: center`), and the icons (Messages, Following, Cart) plus a round **account button** on the right.
+- **Account menu:** the name, the role badge and "Log out" used to sit in the bar and crowd it. Now they are in a small menu that opens from the account button (the initials). A `useEffect` adds two listeners while it is open: a click outside it (`mousedown` + `menuRef.current.contains(...)`) or the **Esc** key closes it. It also closes when the page changes (`useLocation`). "Log out" still asks "Are you sure?" first.
+- **Phone (880 px and below):** the links get their own row and share it equally (`flex: 1 1 0`). Each one is an icon over a short word ("Market", "Listings"), like the tabs of a phone app, so all 6 fit without scrolling.
+
+### 2. The Home page (`Home.js`)
+
+Visitors (not logged in) now see, top to bottom:
+
+1. **Hero:** the words and buttons on the left, and 3 real crop photos on the right (Mango, Tomato, Eggplant from Wikipedia, 500 px wide), with a small card showing a real PSA price.
+2. **Fresh crops for sale:** the 8 newest listings with photo, price, kilos, town and the farmer's first name. They come from a new public endpoint (below). Clicking one asks the visitor to log in.
+3. **Farmgate prices in Iloilo:** this month's PSA prices for 6 popular crops, each as a photo tile.
+4. How it works, and For farmers / For buyers (as before).
+
+While something loads, grey boxes of the same size hold its place, so the page doesn't jump (`aspect-ratio` in CSS).
+
+New endpoint (no login, in `listings.js`):
+
+```
+GET /api/listings/preview   -> { listings: [8 newest for sale], stats: { listings, farmers, towns } }
+```
+
+It sends only what a shop window needs (never phone numbers or full names). `Cache-Control: s-maxage=60` lets Vercel keep the answer for 60 seconds, so most visitors get it without a database trip.
+
+### 3. Speed
+
+| What was slow | What we changed |
+| --- | --- |
+| Cards loaded the full listing photo (up to 150 KB each). | When a farmer saves a photo, `makeThumbnail()` (photoService.js) also makes a small copy, 480 px wide. Cards, orders and the Home preview use `thumbUrl` (`/api/listings/:id/photo?size=small`); only the details page shows the big photo. Old photos without a small copy still work (the server sends the big one). |
+| Every page asked Wikipedia again for every crop photo. | `wikipediaService.js` remembers each answer in memory and in `localStorage` for 7 days. Small lists ask for 250 px photos, cards for 330 px, Home for 500 px (`sizedPhoto()`). |
+| Images loaded even when far below the screen. | `loading="lazy"` and `decoding="async"` on list images. |
+| The server read the database one step after another. | `Promise.all` runs the reads at the same time (dashboard, farmer profile, open chat). The name and role of each person are kept in memory for 5 minutes (`getProfile()` in auth.js). |
+| Opening a chat made it load twice (the server sent a live signal to yourself). | No signal on read. The server answers `justRead: true`, and Messages.js sends a window event, `agos:messages-read`, that tells the top bar to update its number. |
+| A sent message appeared only after the server answered and the chat reloaded. | **Optimistic update:** the message shows at once, marked "Sending...". When the server says 201 Created it gets its real id; if sending fails it is taken out and the text goes back into the box. |
+
+### 4. Crop pictures in lists (`CropThumb.js`)
+
+A small square picture beside each order (Orders page and Dashboard) and each buyer request (Requests and Demand). It shows, in order:
+
+1. the farmer's own photo of the listing (orders remember the listing's photo from now on: `photoVersion` is saved with each new order), else
+2. the crop's Wikipedia photo, else
+3. the crop's first letter on a grey square.
+
+If a picture can't load (for example, the listing was deleted), `onError` moves to the next choice, so a broken picture never shows.
+
+Tests (local emulators): 96 API checks and 136 screen checks at 1366, 1024, 390 and 360 px wide, all passing.

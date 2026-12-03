@@ -56,3 +56,22 @@ export async function makeSmallPhoto(file) {
   }
   return dataUrl;
 }
+
+// Dec 3 (speed): makes a THUMBNAIL from the small photo above: at most 480 px, JPEG quality 0.7,
+// usually 25-40 KB. The Marketplace cards load this one, so 12 cards download about 0.4 MB
+// instead of about 2 MB. The big photo is still used on the listing's details page.
+export function makeThumbnail(dataUrl) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, 480 / Math.max(img.width, img.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+      canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+      resolve(canvas.toDataURL("image/jpeg", 0.7));
+    };
+    img.onerror = () => reject(new Error("We couldn't prepare this photo. Please choose another one."));
+    img.src = dataUrl;
+  });
+}

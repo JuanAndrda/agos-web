@@ -29,7 +29,7 @@
 import express from "express";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "./firebaseAdmin.js";
-import { requireLogin, requireFarmer } from "./auth.js";
+import { requireLogin, requireFarmer, getProfile } from "./auth.js";
 import { cleanCropName } from "./crops.js";
 import { tellPages } from "./live.js";
 
@@ -47,9 +47,9 @@ function timeText(timestamp) {
 // Gives back { chatId, other, buyerId, farmerId } or { status, error }.
 async function findChat(me, otherId) {
   if (otherId === me.uid) return { status: 400, error: "You can't send a message to yourself." }; // 400
-  const otherDoc = await adminDb.collection("users").doc(otherId).get();
-  if (!otherDoc.exists) return { status: 404, error: "We couldn't find this person." }; // 404
-  const other = { id: otherId, name: otherDoc.data().name || "", role: otherDoc.data().role };
+  const profile = await getProfile(otherId); // kept in memory for 5 minutes (auth.js)
+  if (!profile) return { status: 404, error: "We couldn't find this person." }; // 404
+  const other = { id: otherId, name: profile.name || "", role: profile.role };
   const roles = [me.role, other.role].sort().join("+"); // "buyer+farmer" when it is one of each
   if (roles !== "buyer+farmer") {
     return { status: 400, error: "Messages are between a buyer and a farmer." }; // 400
@@ -149,20 +149,22 @@ router.get("/with/:otherId", requireLogin, async (req, res) => {
     const chat = await findChat(req.user, req.params.otherId);
     if (chat.error) return res.status(chat.status).json({ error: chat.error });
     const chatRef = adminDb.collection("chats").doc(chat.chatId);
-    const chatDoc = await chatRef.get();
-    let messages = [];
-    if (chatDoc.exists) {
-      // The newest 200 messages, then turned around so the oldest is at the top, like any chat app
-      const snapshot = await chatRef.collection("messages").orderBy("createdAt", "desc").limit(SHOWN_MESSAGES).get();
-      messages = snapshot.docs.map(messageToJson).reverse();
-      const unread = chatDoc.data().unread || {};
-      if (unread[req.user.uid] > 0) {
-        // Only write when there is something to reset, to save database writes
-        await chatRef.update({ ["unread." + req.user.uid]: 0 });
-        await tellPages([req.user.uid], false); // my unread badge in other tabs goes down too
-      }
+    // Dec 3 (speed): the chat and its messages are read AT THE SAME TIME (Promise.all), not one
+    // after the other. The newest 200 messages, then turned around so the oldest is at the top.
+    const [chatDoc, snapshot] = await Promise.all([
+      chatRef.get(),
+      chatRef.collection("messages").orderBy("createdAt", "desc").limit(SHOWN_MESSAGES).get(),
+    ]);
+    const messages = snapshot.docs.map(messageToJson).reverse();
+    // "justRead" is true when this request marked new messages as read
+    const justRead = chatDoc.exists && (chatDoc.data().unread || {})[req.user.uid] > 0;
+    if (justRead) {
+      // Only write when there is something to reset, to save database writes.
+      // (No live signal here: before Dec 3 it made the open chat load itself a second time.
+      // Messages.js sees "justRead" and tells the top bar's unread number directly instead.)
+      await chatRef.update({ ["unread." + req.user.uid]: 0 });
     }
-    res.status(200).json({ chatId: chat.chatId, other: chat.other, messages: messages }); // 200 OK
+    res.status(200).json({ chatId: chat.chatId, other: chat.other, messages: messages, justRead: justRead }); // 200 OK
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: "We couldn't load this conversation. Please try again." }); // 500
@@ -297,6 +299,7 @@ router.patch("/with/:otherId/offers/:messageId", requireLogin, async (req, res) 
         listingId: offer.listingId,
         crop: offer.crop,
         title: offer.title,
+        photoVersion: listing.photoVersion || null, // the listing's photo, for the order's picture
         quantityKg: offer.quantityKg,
         pricePerKg: offer.pricePerKg, // the offered price, not the listing price
         total: offer.total,

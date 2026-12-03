@@ -13,7 +13,7 @@
 import express from "express";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "./firebaseAdmin.js";
-import { requireLogin, requireBuyer } from "./auth.js";
+import { requireLogin, requireBuyer, getProfile } from "./auth.js";
 import { toJson as listingToJson } from "./listings.js";
 import { tellPages } from "./live.js";
 
@@ -39,9 +39,9 @@ async function listingsForSale(farmerId) {
 
 // Reads users/<id> and checks that it is a farmer. Gives back the profile, or null.
 async function findFarmer(id) {
-  const doc = await adminDb.collection("users").doc(id).get();
-  if (!doc.exists || doc.data().role !== "farmer") return null;
-  return doc.data(); // { name, email, role }
+  const profile = await getProfile(id); // kept in memory for 5 minutes (auth.js)
+  if (!profile || profile.role !== "farmer") return null;
+  return profile; // { name, email, role }
 }
 
 // Runs before every endpoint below: is the server connected to Firebase?
@@ -91,9 +91,12 @@ router.get("/:id", requireLogin, async (req, res) => {
     if (!farmer) {
       return res.status(404).json({ error: "We couldn't find this farmer." }); // 404 Not Found
     }
-    const listings = await listingsForSale(req.params.id);
-    const followers = await adminDb.collection("follows").where("farmerId", "==", req.params.id).get();
-    const orders = await adminDb.collection("orders").where("farmerId", "==", req.params.id).get();
+    // The 3 reads at the same time (Promise.all), so the page waits for 1 trip instead of 3
+    const [listings, followers, orders] = await Promise.all([
+      listingsForSale(req.params.id),
+      adminDb.collection("follows").where("farmerId", "==", req.params.id).get(),
+      adminDb.collection("orders").where("farmerId", "==", req.params.id).get(),
+    ]);
     const following = followers.docs.some((doc) => doc.data().buyerId === req.user.uid);
 
     res.status(200).json({

@@ -12,7 +12,7 @@ import { requireLogin, requireFarmer } from "./auth.js";
 import { findCrop, cleanCropName } from "./crops.js";
 import { readPageQuery, paginate } from "./paginate.js";
 import { tellPages } from "./live.js";
-import { checkPhoto, photoUrl } from "./photos.js";
+import { checkPhoto, checkThumb, photoUrl } from "./photos.js";
 
 const router = express.Router();
 
@@ -82,6 +82,7 @@ export function toJson(doc) {
     ...data,
     crop: cleanCropName(data.crop),
     photoUrl: photoUrl(doc.id, data.photoVersion),
+    thumbUrl: photoUrl(doc.id, data.photoVersion, true), // the small copy, for cards (Dec 3)
     createdAt: data.createdAt ? data.createdAt.toDate().toISOString() : null,
   };
 }
@@ -215,6 +216,44 @@ router.get("/mine", requireLogin, requireFarmer, async (req, res) => {
   }
 });
 
+// ---- GET /api/listings/preview: a small PUBLIC preview for the Home page (added Dec 3) ----
+// No login needed, so visitors see real crops before they sign up. It sends only the 8 newest
+// listings for sale with what a shop window needs (photo, title, crop, price, kilos, town and the
+// farmer's FIRST name), plus 3 numbers. Never phone numbers or full names.
+// "Cache-Control: s-maxage=60" lets Vercel keep the answer for 60 seconds, so most visitors
+// get it instantly without a trip to the database.
+router.get("/preview", async (req, res) => {
+  const started = Date.now();
+  try {
+    const snapshot = await adminDb.collection("listings").where("status", "==", "available").get();
+    const dbTime = Date.now() - started;
+    const all = snapshot.docs.map(toJson);
+    const newest = all.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || "")).slice(0, 8);
+    res.set("Cache-Control", "public, max-age=0, s-maxage=60, stale-while-revalidate=300");
+    res.set("Server-Timing", `db;dur=${dbTime}`); // how long Firestore took (visible in the browser's Network tab)
+    res.status(200).json({
+      listings: newest.map((l) => ({
+        id: l.id,
+        title: l.title || "",
+        crop: l.crop,
+        pricePerKg: l.pricePerKg,
+        quantityKg: l.quantityKg,
+        town: l.town,
+        farmer: (l.ownerName || "").split(" ")[0], // first name only
+        thumbUrl: l.thumbUrl,
+      })),
+      stats: {
+        listings: all.length,
+        farmers: new Set(all.map((l) => l.ownerId)).size,
+        towns: new Set(all.map((l) => l.town)).size,
+      },
+    }); // 200 OK
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "We couldn't load the newest crops." }); // 500
+  }
+});
+
 // ---- GET /api/listings/:id: ONE listing, for its details page (added Dec 3) ----
 // Example: GET /api/listings/abc123
 // It also sends up to 4 OTHER available listings of the same farmer ("More from this farmer").
@@ -269,6 +308,9 @@ router.post("/", requireLogin, requireFarmer, async (req, res) => {
   if (req.body && req.body.photo) {
     photo = checkPhoto(req.body.photo);
     if (photo.error) problems.push(photo.error);
+    const thumb = checkThumb(req.body.photoThumb); // the small copy (optional)
+    if (thumb && thumb.error) problems.push(thumb.error);
+    else if (thumb && !photo.error) photo.thumb = thumb;
   }
   if (problems.length > 0) {
     return res.status(400).json({ error: problems.join(" ") }); // 400 Bad Request: wrong data
@@ -305,13 +347,15 @@ router.post("/", requireLogin, requireFarmer, async (req, res) => {
 // ---- GET /api/listings/:id/photo: the farmer's own photo of a listing, as an image ----
 // No login needed: an <img> tag can't send our login token, and it is only a crop photo.
 // "Cache-Control" lets the browser keep it for a year: a new photo gets a new address (?v=...).
+// ?size=small (Dec 3) sends the small copy (thumbnail) when the listing has one.
 router.get("/:id/photo", async (req, res) => {
   try {
     const doc = await adminDb.collection("listingPhotos").doc(req.params.id).get();
     if (!doc.exists) {
       return res.status(404).json({ error: "This listing has no photo." }); // 404 Not Found
     }
-    const photo = doc.data();
+    let photo = doc.data();
+    if (req.query.size === "small" && photo.thumb) photo = photo.thumb;
     res.set("Content-Type", photo.contentType);
     res.set("Cache-Control", "public, max-age=31536000, immutable");
     res.status(200).send(Buffer.from(photo.data, "base64")); // 200 OK, the picture itself
@@ -351,6 +395,9 @@ router.patch("/:id", requireLogin, async (req, res) => {
       if (req.body && req.body.photo) {
         photo = checkPhoto(req.body.photo);
         if (photo.error) problems.push(photo.error);
+        const thumb = checkThumb(req.body.photoThumb); // the small copy (optional)
+        if (thumb && thumb.error) problems.push(thumb.error);
+        else if (thumb && !photo.error) photo.thumb = thumb;
       }
       const removePhoto = Boolean(req.body && req.body.removePhoto === true);
       if (problems.length > 0) {
@@ -395,7 +442,9 @@ router.patch("/:id", requireLogin, async (req, res) => {
       transaction.update(ref, changes);
       const updated = toJson(current);
       for (const field in changes) updated[field] = changes[field];
-      updated.photoUrl = photoUrl(req.params.id, "photoVersion" in changes ? changes.photoVersion : current.data().photoVersion);
+      const version = "photoVersion" in changes ? changes.photoVersion : current.data().photoVersion;
+      updated.photoUrl = photoUrl(req.params.id, version);
+      updated.thumbUrl = photoUrl(req.params.id, version, true);
       return { status: 200, listing: updated };
     });
 

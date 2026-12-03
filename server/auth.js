@@ -3,6 +3,22 @@
 // with next(), or stops it and answers with an error.
 import { adminAuth, adminDb } from "./firebaseAdmin.js";
 
+// Dec 3 (speed): every request used to read the person's profile (users/<uid>) from Firestore
+// again. A name and a role almost never change, so we keep each profile in memory for 5 minutes.
+// That saves one trip to the database on most requests. getProfile() is also used by
+// messages.js and farmers.js to read the OTHER person's profile.
+const FIVE_MINUTES = 5 * 60 * 1000;
+const profiles = {}; // uid -> { profile, at }
+
+export async function getProfile(uid) {
+  const kept = profiles[uid];
+  if (kept && Date.now() - kept.at < FIVE_MINUTES) return kept.profile;
+  const doc = await adminDb.collection("users").doc(uid).get();
+  if (!doc.exists) return null; // not kept: a brand-new account may save its profile a moment later
+  profiles[uid] = { profile: doc.data(), at: Date.now() }; // { name, email, role }
+  return doc.data();
+}
+
 // Is this person logged in?
 // When someone logs in, Firebase gives React a "token": a long code that proves who they are.
 // React sends it with every request in a header: Authorization: Bearer <token>
@@ -25,8 +41,8 @@ export async function requireLogin(req, res, next) {
 
   // 2. Read the person's name and role from the "users" collection
   try {
-    const profile = await adminDb.collection("users").doc(decoded.uid).get();
-    req.user = { uid: decoded.uid, ...profile.data() }; // { uid, name, email, role }
+    const profile = await getProfile(decoded.uid);
+    req.user = { uid: decoded.uid, ...profile }; // { uid, name, email, role }
   } catch (error) {
     console.error(error);
     return res.status(500).json({ error: "We couldn't check your account. Please try again." }); // 500

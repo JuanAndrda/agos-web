@@ -16,14 +16,23 @@ import { requireLogin, requireFarmer, requireBuyer } from "./auth.js";
 import { readPageQuery, paginate } from "./paginate.js";
 import { cleanCropName } from "./crops.js";
 import { tellPages } from "./live.js";
+import { photoUrl } from "./photos.js";
 
 const router = express.Router();
 const MAX_ITEMS = 20; // the most different listings in one checkout
 
 // Firestore saves the time as a Timestamp. We send React text like "2026-11-17T12:30:00.000Z".
+// thumbUrl (Dec 3): the small copy of the listing's own photo, for the picture on the order.
+// Orders made before Dec 3 have no photoVersion, so React shows the crop's Wikipedia photo.
 function toJson(doc) {
   const data = doc.data();
-  return { id: doc.id, ...data, crop: cleanCropName(data.crop), createdAt: data.createdAt ? data.createdAt.toDate().toISOString() : null };
+  return {
+    id: doc.id,
+    ...data,
+    crop: cleanCropName(data.crop),
+    thumbUrl: photoUrl(data.listingId, data.photoVersion, true),
+    createdAt: data.createdAt ? data.createdAt.toDate().toISOString() : null,
+  };
 }
 
 // PRIVACY (Dec 2): contact details are shared only AFTER the farmer accepts the order.
@@ -128,6 +137,7 @@ router.post("/", requireLogin, requireBuyer, async (req, res) => {
           listingId: listing.id,
           crop: cleanCropName(data.crop),
           title: data.title || "", // the farmer's listing title, so the order is easy to recognize
+          photoVersion: data.photoVersion || null, // the listing's photo, for the order's picture (Dec 3)
           quantityKg: quantityKg,
           pricePerKg: data.pricePerKg, // the price at the time of ordering
           total: Math.round(quantityKg * data.pricePerKg * 100) / 100, // rounded to centavos

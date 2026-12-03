@@ -45,10 +45,13 @@ function ListingCard({ listing, photo, children, showFarmer = true }) {
       {/* The photo is a link to the details page. tabIndex -1 + aria-hidden: keyboard and screen
           reader users get ONE link per card (the title below), not two links to the same page. */}
       <Link to={`/listings/${listing.id}`} className="listing-media" tabIndex={-1} aria-hidden="true">
+        {/* Dec 3 (speed): the card loads the SMALL copy of the farmer's photo (thumbUrl, about 30 KB).
+            loading="lazy" = only when the card scrolls near the screen; decoding="async" = the
+            browser unpacks the picture without freezing the page. width/height keep the space. */}
         {listing.photoUrl ? (
-          <img className="listing-photo" src={listing.photoUrl} alt={`${listing.crop} from ${listing.ownerName}`} loading="lazy" />
+          <img className="listing-photo" src={listing.thumbUrl || listing.photoUrl} alt={`${listing.crop} from ${listing.ownerName}`} loading="lazy" decoding="async" width="480" height="300" />
         ) : photo ? (
-          <img className="listing-photo" src={photo} alt={`${listing.crop}, from Wikipedia`} loading="lazy" />
+          <img className="listing-photo" src={photo} alt={`${listing.crop}, from Wikipedia`} loading="lazy" decoding="async" width="480" height="300" />
         ) : (
           <span className="listing-photo listing-photo-empty" aria-hidden="true">
             {listing.crop[0]}

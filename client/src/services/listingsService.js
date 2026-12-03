@@ -36,6 +36,14 @@ export async function getAvailableListings(options) {
   return readResponse(response);
 }
 
+// READ: GET /api/listings/preview -> the 8 newest crops for sale, for the Home page (Dec 3)
+// The only listings request WITHOUT a token: visitors who are not logged in see it too.
+// Success: 200 OK with { listings, stats: { listings, farmers, towns } }.
+export async function getListingsPreview() {
+  const response = await fetch("/api/listings/preview", { method: "GET" });
+  return readResponse(response);
+}
+
 // READ: GET /api/listings/mine -> only my listings, available and sold (My Listings page)
 // Success: 200 OK. A buyer gets 403 Forbidden, because only farmers have listings.
 export async function getMyListings() {

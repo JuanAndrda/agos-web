@@ -10,12 +10,19 @@ import { adminDb } from "./firebaseAdmin.js";
 import { requireLogin } from "./auth.js";
 import { toJson as listingToJson } from "./listings.js";
 import { cleanCropName } from "./crops.js";
+import { photoUrl } from "./photos.js";
 
 const router = express.Router();
 
 function orderToJson(doc) {
   const data = doc.data();
-  return { id: doc.id, ...data, crop: cleanCropName(data.crop), createdAt: data.createdAt ? data.createdAt.toDate().toISOString() : null };
+  return {
+    id: doc.id,
+    ...data,
+    crop: cleanCropName(data.crop),
+    thumbUrl: photoUrl(data.listingId, data.photoVersion, true),
+    createdAt: data.createdAt ? data.createdAt.toDate().toISOString() : null,
+  };
 }
 
 function newestFirst(list, field = "createdAt") {
@@ -51,9 +58,14 @@ async function unreadMessages(uid) {
 
 // ---- The farmer's dashboard ----
 async function farmerDashboard(user) {
-  const listingsSnap = await adminDb.collection("listings").where("ownerId", "==", user.uid).get();
-  const ordersSnap = await adminDb.collection("orders").where("farmerId", "==", user.uid).get();
-  const followersSnap = await adminDb.collection("follows").where("farmerId", "==", user.uid).get();
+  // Dec 3 (speed): all reads at the same time with Promise.all, instead of one after the other
+  const [listingsSnap, ordersSnap, followersSnap, requests, unread] = await Promise.all([
+    adminDb.collection("listings").where("ownerId", "==", user.uid).get(),
+    adminDb.collection("orders").where("farmerId", "==", user.uid).get(),
+    adminDb.collection("follows").where("farmerId", "==", user.uid).get(),
+    openRequests(),
+    unreadMessages(user.uid),
+  ]);
   const listings = listingsSnap.docs.map(listingToJson);
   const orders = newestFirst(ordersSnap.docs.map(orderToJson));
   const active = listings.filter((l) => l.status === "available");
@@ -61,7 +73,6 @@ async function farmerDashboard(user) {
 
   // Demand: open buyer requests for crops this farmer sells (any of their listings)
   const myCrops = new Set(listings.map((l) => l.crop));
-  const requests = await openRequests();
   const forMyCrops = newestFirst(requests.filter((r) => myCrops.has(r.crop)));
   // The most wanted crops right now: kilos asked for, per crop, biggest first
   const kgPerCrop = {};
@@ -84,7 +95,7 @@ async function farmerDashboard(user) {
       sales: Math.round(sumTotals(orders) * 100) / 100, // accepted + completed, in pesos
       followers: followersSnap.size,
       openRequestsForMyCrops: forMyCrops.length,
-      unreadMessages: await unreadMessages(user.uid),
+      unreadMessages: unread,
     },
     pendingOrders: orders.filter((o) => o.status === "pending").slice(0, 5), // these need an answer
     lowStock: active.filter((l) => l.quantityKg <= 10).slice(0, 5), // 10 kg or less left
@@ -96,9 +107,13 @@ async function farmerDashboard(user) {
 
 // ---- The buyer's dashboard ----
 async function buyerDashboard(user) {
-  const ordersSnap = await adminDb.collection("orders").where("buyerId", "==", user.uid).get();
-  const followsSnap = await adminDb.collection("follows").where("buyerId", "==", user.uid).get();
-  const requestsSnap = await adminDb.collection("requests").where("buyerId", "==", user.uid).get();
+  const [ordersSnap, followsSnap, requestsSnap, unread, available] = await Promise.all([
+    adminDb.collection("orders").where("buyerId", "==", user.uid).get(),
+    adminDb.collection("follows").where("buyerId", "==", user.uid).get(),
+    adminDb.collection("requests").where("buyerId", "==", user.uid).get(),
+    unreadMessages(user.uid),
+    adminDb.collection("listings").where("status", "==", "available").get(),
+  ]);
   const orders = newestFirst(ordersSnap.docs.map(orderToJson)).map((o) => {
     // Same privacy rule as orders.js: the farmer's number only after the farmer accepts
     if (!["accepted", "completed"].includes(o.status)) delete o.farmerContact;
@@ -111,7 +126,6 @@ async function buyerDashboard(user) {
   const followed = followsSnap.docs.map((doc) => ({ farmerId: doc.data().farmerId, farmerName: doc.data().farmerName }));
   let newFromFollowed = [];
   if (followedIds.length > 0) {
-    const available = await adminDb.collection("listings").where("status", "==", "available").get();
     newFromFollowed = newestFirst(
       available.docs.map(listingToJson).filter((l) => followedIds.includes(l.ownerId))
     ).slice(0, 4);
@@ -136,7 +150,7 @@ async function buyerDashboard(user) {
       kgBought: orders.filter((o) => o.status === "accepted" || o.status === "completed").reduce((sum, o) => sum + o.quantityKg, 0),
       following: followed.length,
       openRequests: openMine.length,
-      unreadMessages: await unreadMessages(user.uid),
+      unreadMessages: unread,
     },
     recentOrders: orders.slice(0, 5),
     following: followed.slice(0, 6),

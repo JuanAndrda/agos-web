@@ -5,10 +5,13 @@
 // "For my crops" shows only those. Requests posted since the farmer's last visit are marked "New"
 // (the time of the last visit is saved in this browser with localStorage, like the cart).
 // Endpoint: GET /api/requests (requestsService.js). Real-time: the live signal "requests".
+// Dec 3: each card shows a small photo of the crop (CropThumb.js, from Wikipedia).
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { getOpenRequests } from "../services/requestsService";
 import { listenForChanges } from "../services/liveService";
+import { getCropPhotos } from "../services/wikipediaService";
+import CropThumb from "../components/CropThumb";
 import { formatPeso, cropLink } from "../constants";
 import Loading from "../components/Loading";
 import ErrorMessage from "../components/ErrorMessage";
@@ -39,6 +42,7 @@ function Demand({ user }) {
   const [reloadCount, setReloadCount] = useState(0);
   const [onlyMine, setOnlyMine] = useState(false); // the "For my crops" filter
   const [search, setSearch] = useState("");
+  const [cropPhotos, setCropPhotos] = useState({}); // small Wikipedia photos, like { Tomato: "https://..." }
   // Read the last visit ONCE when the page opens (useState with a function runs it only once)
   const [seenBefore] = useState(() => readSeen(user.uid));
 
@@ -68,6 +72,13 @@ function Demand({ user }) {
       stale = true;
     };
   }, [reloadCount]);
+
+  // The small crop photos (250 px, remembered by wikipediaService.js), one per different crop.
+  // "cropNames" is a text like "Mango,Tomato", so the effect runs only when the crops change.
+  const cropNames = [...new Set(requests.map((r) => r.crop))].join(",");
+  useEffect(() => {
+    if (cropNames) getCropPhotos(cropNames.split(","), 250).then(setCropPhotos);
+  }, [cropNames]);
 
   // REAL-TIME: a buyer posted, closed or deleted a request
   useEffect(() => listenForChanges("requests", () => setReloadCount((n) => n + 1)), []);
@@ -120,13 +131,16 @@ function Demand({ user }) {
           return (
             <li key={r.id} className="request-card card">
               <div className="request-top">
-                <div>
-                  <h3>
-                    {r.quantityKg.toLocaleString("en-PH")} kg <Link to={cropLink(r.crop)}>{r.crop}</Link>
-                  </h3>
-                  <p className="muted small">
-                    {r.buyerName} · {r.town}
-                  </p>
+                <div className="request-crop">
+                  <CropThumb crop={r.crop} fallback={cropPhotos[r.crop]} size={44} />
+                  <div>
+                    <h3>
+                      {r.quantityKg.toLocaleString("en-PH")} kg <Link to={cropLink(r.crop)}>{r.crop}</Link>
+                    </h3>
+                    <p className="muted small">
+                      {r.buyerName} · {r.town}
+                    </p>
+                  </div>
                 </div>
                 <div className="request-tags">
                   {isNew && <span className="tag tag-new">New</span>}

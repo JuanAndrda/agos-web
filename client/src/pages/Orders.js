@@ -31,6 +31,8 @@ import ErrorMessage from "../components/ErrorMessage";
 import Pagination from "../components/Pagination";
 import ConfirmDialog from "../components/ConfirmDialog";
 import { listenForChanges } from "../services/liveService";
+import { getCropPhotos } from "../services/wikipediaService";
+import CropThumb from "../components/CropThumb";
 
 // The words we show for each status
 const STATUS_TEXT = {
@@ -53,10 +55,14 @@ function formatDay(text) {
 //   ORDER (crop, kilos x price, date) | BUYER or FARMER (name, contact) | TOTAL | STATUS | buttons
 // "partyLabel" is "Buyer" (the farmer's view) or "Farmer" (the buyer's view), and "who" is that
 // person's name and contact. On a phone App.css stacks the columns, and the small labels show.
-function OrderRow({ order, partyLabel, who, children }) {
+// Dec 3: a small crop picture on the left of each order (CropThumb.js): the farmer's own photo
+// of the listing, else the crop's Wikipedia photo ("cropPhoto"), else the crop's first letter.
+function OrderRow({ order, partyLabel, who, cropPhoto, children }) {
   return (
     <li className="order-row">
       <div className="order-item">
+        <CropThumb crop={order.crop} src={order.thumbUrl} fallback={cropPhoto} size={48} />
+        <div className="order-item-text">
         <span className="order-crop">
           {order.crop}
           {/* The farmer's listing title, for orders sent after Dec 2 */}
@@ -67,6 +73,7 @@ function OrderRow({ order, partyLabel, who, children }) {
         <span className="order-sub">
           {order.quantityKg} kg × ₱{formatPeso(order.pricePerKg)} · {formatDay(order.createdAt)}
         </span>
+        </div>
       </div>
       <div className="order-party">
         <span className="cell-label">{partyLabel}</span>
@@ -130,6 +137,7 @@ function Orders({ user, notify }) {
   const [payment, setPayment] = useState("");
   const [acceptError, setAcceptError] = useState("");
   const [acceptBusy, setAcceptBusy] = useState(false);
+  const [cropPhotos, setCropPhotos] = useState({}); // small Wikipedia photos, like { Tomato: "https://..." }
 
   useEffect(() => {
     document.title = "Orders · AgosUgnayan";
@@ -173,6 +181,13 @@ function Orders({ user, notify }) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, limit, status, showHidden, reloadCount]);
+
+  // The small crop photos for the orders on this page (250 px wide, remembered by
+  // wikipediaService.js). Only for crops whose order has no photo of the farmer's own.
+  const cropsWithoutPhoto = [...new Set(orders.filter((o) => !o.thumbUrl).map((o) => o.crop))].join(",");
+  useEffect(() => {
+    if (cropsWithoutPhoto) getCropPhotos(cropsWithoutPhoto.split(","), 250).then(setCropPhotos);
+  }, [cropsWithoutPhoto]);
 
   // REAL-TIME (Dec 2): listen to MY signal ("user_" + my uid). It changes when the other person
   // changes one of my orders (a buyer orders or cancels, a farmer accepts...), or when I change
@@ -496,6 +511,7 @@ function Orders({ user, notify }) {
                   <OrderRow
                     key={order.id}
                     order={order}
+                    cropPhoto={cropPhotos[order.crop]}
                     partyLabel="Buyer"
                     who={
                       <>
@@ -532,6 +548,7 @@ function Orders({ user, notify }) {
                   <OrderRow
                     key={order.id}
                     order={order}
+                    cropPhoto={cropPhotos[order.crop]}
                     partyLabel="Farmer"
                     who={
                       <>

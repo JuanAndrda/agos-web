@@ -26,7 +26,22 @@ export function checkPhoto(dataUrl) {
   return { contentType: "image/" + match[1], data: match[2] };
 }
 
-// The address React uses for a listing's photo, or null when it has none
-export function photoUrl(listingId, photoVersion) {
-  return photoVersion ? `/api/listings/${listingId}/photo?v=${photoVersion}` : null;
+// Dec 3 (speed): React also sends a THUMBNAIL, the same photo about 480 px wide (about 30 KB
+// instead of 150 KB). Cards and small pictures load the thumbnail; the details page loads the
+// big photo. Gives back { contentType, data }, { error }, or null when no thumbnail was sent.
+const MAX_THUMB_BYTES = 150 * 1024;
+export function checkThumb(dataUrl) {
+  if (!dataUrl) return null;
+  const match = typeof dataUrl === "string" ? dataUrl.match(PHOTO_PATTERN) : null;
+  if (!match || Math.floor((match[2].length * 3) / 4) > MAX_THUMB_BYTES) {
+    return { error: "The small copy of the photo is not valid. Please choose the photo again." };
+  }
+  return { contentType: "image/" + match[1], data: match[2] };
+}
+
+// The address React uses for a listing's photo, or null when it has none.
+// small = true gives the thumbnail address (old photos without a thumbnail send the big one).
+export function photoUrl(listingId, photoVersion, small = false) {
+  if (!photoVersion) return null;
+  return `/api/listings/${listingId}/photo?v=${photoVersion}` + (small ? "&size=small" : "");
 }

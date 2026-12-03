@@ -13,7 +13,7 @@ import { getCrops } from "../services/cropsService";
 import { getCropInfo } from "../services/wikipediaService";
 import CropPicker from "./CropPicker";
 import SearchSelect from "./SearchSelect";
-import { makeSmallPhoto } from "../services/photoService";
+import { makeSmallPhoto, makeThumbnail } from "../services/photoService";
 import ConfirmDialog from "./ConfirmDialog";
 
 const EMPTY_FORM = {
@@ -247,6 +247,8 @@ function ListingForm({ initialValues, onSave, onCancel, saveText, locked, restoc
     setSaving(true);
     setSaveError("");
     try {
+      // Dec 3: a small copy of the new photo for the Marketplace cards (photoService.js)
+      if (newPhoto) listing.photoThumb = await makeThumbnail(newPhoto);
       await onSave(listing); // My Listings sends POST or PATCH
     } catch (err) {
       setSaveError(err.message);

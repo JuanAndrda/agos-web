@@ -148,6 +148,9 @@ function Messages({ user, notify }) {
           setChat(data);
           setChatError("");
         }
+        // New messages were just marked as read: tell the top bar (Navbar.js) to update its
+        // number. A window event is a simple message between two parts of the page.
+        if (data.justRead) window.dispatchEvent(new Event("agos:messages-read"));
       })
       .catch((err) => !stale && setChatError(err.message));
     return () => {
@@ -171,16 +174,27 @@ function Messages({ user, notify }) {
   }, [messageCount, otherId]);
 
   // CREATE: POST /api/messages/with/:otherId
+  // Dec 3 (speed): the message shows in the chat AT ONCE, marked "Sending...", before the server
+  // answers (this is called an "optimistic update"). When the server says 201 Created, the
+  // message gets its real id. If sending fails, it is taken out again and the text goes back
+  // into the box, so nothing is lost.
   async function handleSend(event) {
     event.preventDefault();
     const clean = text.trim();
-    if (!clean) return;
+    if (!clean || sending) return;
+    const tempId = "sending-" + Date.now();
+    const temp = { id: tempId, type: "text", senderId: user.uid, text: clean, createdAt: null };
+    setChat((old) => ({ ...old, messages: [...old.messages, temp] }));
+    setText("");
     setSending(true);
     try {
-      await sendMessage(otherId, clean);
-      setText("");
-      setReloadCount((n) => n + 1);
+      const saved = await sendMessage(otherId, clean); // { id }
+      const now = new Date().toISOString();
+      setChat((old) => old && { ...old, messages: old.messages.map((m) => (m.id === tempId ? { ...m, id: saved.id, createdAt: now } : m)) });
+      // The server's live signal reloads the inbox and the chat soon after, for both people
     } catch (err) {
+      setChat((old) => old && { ...old, messages: old.messages.filter((m) => m.id !== tempId) });
+      setText(clean);
       notify(err.message, "error");
     } finally {
       setSending(false);
@@ -229,7 +243,10 @@ function Messages({ user, notify }) {
         </p>
       )}
       <ul className="inbox-list">
-        {chats.map((c) => (
+        {chats.map((c) => {
+          // The open chat counts as read, even if the inbox loaded a moment before it
+          const unread = c.otherId === otherId ? 0 : c.unread;
+          return (
           <li key={c.id}>
             <Link to={`/messages/${c.otherId}`} className={c.otherId === otherId ? "inbox-item active" : "inbox-item"} aria-current={c.otherId === otherId ? "page" : undefined}>
               <span className="avatar" aria-hidden="true">
@@ -239,22 +256,23 @@ function Messages({ user, notify }) {
                 <span className="inbox-name">
                   {c.otherName} <span className="role-badge">{c.otherRole === "farmer" ? "Farmer" : "Buyer"}</span>
                 </span>
-                <span className={c.unread > 0 ? "inbox-last unread" : "inbox-last"}>
+                <span className={unread > 0 ? "inbox-last unread" : "inbox-last"}>
                   {c.lastFromMe ? "You: " : ""}
                   {c.lastMessage}
                 </span>
               </span>
               <span className="inbox-meta">
                 <span className="muted small">{messageTime(c.lastAt)}</span>
-                {c.unread > 0 && (
-                  <span className="unread-count" aria-label={`${c.unread} unread`}>
-                    {c.unread}
+                {unread > 0 && (
+                  <span className="unread-count" aria-label={`${unread} unread`}>
+                    {unread}
                   </span>
                 )}
               </span>
             </Link>
           </li>
-        ))}
+          );
+        })}
       </ul>
     </aside>
   );
@@ -318,7 +336,7 @@ function Messages({ user, notify }) {
           {chat.messages.map((m) => {
             const mine = m.senderId === user.uid;
             return (
-              <li key={m.id} className={mine ? "bubble-row mine" : "bubble-row"}>
+              <li key={m.id} className={(mine ? "bubble-row mine" : "bubble-row") + (m.createdAt ? "" : " sending")}>
                 {m.type === "offer" ? (
                   <OfferCard message={m} mine={mine} isBuyer={isBuyer} busy={answerBusy} onAnswer={(message, action) => setAnswering({ message, action })} />
                 ) : (
@@ -337,7 +355,7 @@ function Messages({ user, notify }) {
           </label>
           <textarea id="chat-text" rows="1" maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} onKeyDown={handleKeyDown} placeholder={`Message ${chat.other.name}...`} />
           <button type="submit" className="btn btn-primary" disabled={sending || !text.trim()}>
-            {sending ? "Sending..." : "Send"}
+            Send
           </button>
         </form>
       </div>

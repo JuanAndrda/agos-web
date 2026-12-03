@@ -13,6 +13,8 @@ import { getDashboard } from "../services/dashboardService";
 import { listenForChanges } from "../services/liveService";
 import { formatPeso, hasOwnTitle } from "../constants";
 import Loading from "../components/Loading";
+import CropThumb from "../components/CropThumb";
+import { getCropPhotos } from "../services/wikipediaService";
 import ErrorMessage from "../components/ErrorMessage";
 
 const STATUS_TEXT = {
@@ -69,17 +71,21 @@ function Panel({ title, link, linkText = "See all", children }) {
   );
 }
 
-// A short order line: crop, kilos, total, status
-function OrderLine({ order, who }) {
+// A short order line: crop picture, crop, kilos, total, status.
+// "photos" = the small Wikipedia crop photos, for orders without the farmer's own photo.
+function OrderLine({ order, who, photos }) {
   return (
     <li className="dash-row">
-      <div>
+      <div className="dash-row-crop">
+        <CropThumb crop={order.crop} src={order.thumbUrl} fallback={photos[order.crop]} size={40} />
+        <div>
         <span className="dash-row-title">
           {order.quantityKg} kg {order.crop}
         </span>
         <span className="muted small">
           {who} · {shortDay(order.createdAt)}
         </span>
+        </div>
       </div>
       <div className="dash-row-end">
         <strong>₱{formatPeso(order.total)}</strong>
@@ -110,7 +116,7 @@ function RequestLine({ request, showBuyer }) {
   );
 }
 
-function FarmerDashboard({ data }) {
+function FarmerDashboard({ data, photos }) {
   const s = data.stats;
   return (
     <>
@@ -130,7 +136,7 @@ function FarmerDashboard({ data }) {
           ) : (
             <ul className="dash-list">
               {data.pendingOrders.map((o) => (
-                <OrderLine key={o.id} order={o} who={o.buyerName} />
+                <OrderLine key={o.id} order={o} who={o.buyerName} photos={photos} />
               ))}
             </ul>
           )}
@@ -191,7 +197,7 @@ function FarmerDashboard({ data }) {
   );
 }
 
-function BuyerDashboard({ data }) {
+function BuyerDashboard({ data, photos }) {
   const s = data.stats;
   return (
     <>
@@ -213,7 +219,7 @@ function BuyerDashboard({ data }) {
           ) : (
             <ul className="dash-list">
               {data.recentOrders.map((o) => (
-                <OrderLine key={o.id} order={o} who={o.farmerName} />
+                <OrderLine key={o.id} order={o} who={o.farmerName} photos={photos} />
               ))}
             </ul>
           )}
@@ -311,6 +317,15 @@ function Dashboard({ user }) {
     return () => stops.forEach((stop) => stop());
   }, [user.uid]);
 
+  // The small crop photos for the order lines (Wikipedia, 250 px), only for orders that have
+  // no photo of the farmer's own. "cropNames" is a text like "Mango,Tomato".
+  const [photos, setPhotos] = useState({});
+  const shownOrders = data ? data.pendingOrders || data.recentOrders || [] : [];
+  const cropNames = [...new Set(shownOrders.filter((o) => !o.thumbUrl).map((o) => o.crop))].join(",");
+  useEffect(() => {
+    if (cropNames) getCropPhotos(cropNames.split(","), 250).then(setPhotos);
+  }, [cropNames]);
+
   const firstName = (user.name || "").split(" ")[0];
 
   return (
@@ -344,7 +359,7 @@ function Dashboard({ user }) {
 
       {error && <ErrorMessage message={error} onRetry={() => setReloadCount((n) => n + 1)} />}
       {!data && !error && <Loading text="Loading your dashboard..." />}
-      {data && (isFarmer ? <FarmerDashboard data={data} /> : <BuyerDashboard data={data} />)}
+      {data && (isFarmer ? <FarmerDashboard data={data} photos={photos} /> : <BuyerDashboard data={data} photos={photos} />)}
     </section>
   );
 }

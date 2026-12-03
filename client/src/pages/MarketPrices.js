@@ -188,7 +188,7 @@ function MarketPrices() {
                 {group.crops.map((p) => (
                   <Link key={p.crop} to={cropLink(p.crop)} className="price-card">
                     {photos[p.crop] ? (
-                      <img src={photos[p.crop]} alt="" loading="lazy" />
+                      <img src={photos[p.crop]} alt="" loading="lazy" decoding="async" />
                     ) : (
                       <span className="price-card-letter" aria-hidden="true">
                         {p.crop[0]}

@@ -31,7 +31,8 @@ function ListingDetails({ user, cart, setCart, notify }) {
   const { id } = useParams(); // the listing ID from the address /listings/<id>
   const [listing, setListing] = useState(null);
   const [more, setMore] = useState([]); // more from this farmer
-  const [photos, setPhotos] = useState({}); // Wikipedia photos, by crop name
+  const [photos, setPhotos] = useState({}); // Wikipedia photos of "More from this farmer", by crop
+  const [bigPhoto, setBigPhoto] = useState(""); // the big Wikipedia photo of this crop
   const [following, setFollowing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -49,9 +50,10 @@ function ListingDetails({ user, cart, setCart, notify }) {
         setListing(data.listing);
         setMore(data.moreFromFarmer);
         document.title = `${hasOwnTitle(data.listing) ? data.listing.title : data.listing.crop} · AgosUgnayan`;
-        // Wikipedia photos for this crop and the other crops (one request for all of them)
-        const crops = [...new Set([data.listing.crop, ...data.moreFromFarmer.map((l) => l.crop)])];
-        getCropPhotos(crops).then((found) => !stale && setPhotos(found));
+        // Wikipedia photos: a big one (500 px) for this crop, card size for the other crops
+        getCropPhotos([data.listing.crop], 500).then((found) => !stale && setBigPhoto(found[data.listing.crop] || ""));
+        const crops = [...new Set(data.moreFromFarmer.map((l) => l.crop))];
+        if (crops.length > 0) getCropPhotos(crops).then((found) => !stale && setPhotos(found));
       } catch (err) {
         if (!stale) setError(err.message);
       } finally {
@@ -89,7 +91,7 @@ function ListingDetails({ user, cart, setCart, notify }) {
 
   const isMine = listing.ownerId === user.uid;
   const sold = listing.status === "sold";
-  const photo = listing.photoUrl || photos[listing.crop];
+  const photo = listing.photoUrl || bigPhoto;
   const heading = hasOwnTitle(listing) ? listing.title : listing.crop;
 
   return (

@@ -230,7 +230,7 @@ function MyListings({ user, notify }) {
                 <div className="manage-item">
                   {/* The farmer's own photo first, else the crop's Wikipedia photo, else a letter */}
                   {listing.photoUrl || photos[listing.crop] ? (
-                    <img className="manage-thumb" src={listing.photoUrl || photos[listing.crop]} alt="" />
+                    <img className="manage-thumb" src={listing.thumbUrl || listing.photoUrl || photos[listing.crop]} alt="" loading="lazy" decoding="async" />
                   ) : (
                     <span className="manage-thumb" aria-hidden="true">
                       {listing.crop[0]}

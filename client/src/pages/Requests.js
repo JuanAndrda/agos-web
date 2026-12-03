@@ -9,6 +9,8 @@ import { Link } from "react-router-dom";
 import { getMyRequests, addRequest, updateRequest, deleteRequest } from "../services/requestsService";
 import { getCrops } from "../services/cropsService";
 import { listenForChanges } from "../services/liveService";
+import { getCropPhotos } from "../services/wikipediaService";
+import CropThumb from "../components/CropThumb";
 import { TOWNS, formatPeso, cropLink } from "../constants";
 import CropPicker from "../components/CropPicker";
 import SearchSelect from "../components/SearchSelect";
@@ -49,6 +51,7 @@ function checkForm(form) {
 
 function Requests({ user, notify }) {
   const [requests, setRequests] = useState([]);
+  const [cropPhotos, setCropPhotos] = useState({}); // small Wikipedia photos of the requested crops
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [reloadCount, setReloadCount] = useState(0);
@@ -87,6 +90,13 @@ function Requests({ user, notify }) {
       stale = true;
     };
   }, [reloadCount]);
+
+  // Dec 3: the small crop photos on the cards (250 px, remembered by wikipediaService.js).
+  // "cropNames" is a text like "Mango,Tomato", so the effect runs only when the crops change.
+  const cropNames = [...new Set(requests.map((r) => r.crop))].join(",");
+  useEffect(() => {
+    if (cropNames) getCropPhotos(cropNames.split(","), 250).then(setCropPhotos);
+  }, [cropNames]);
 
   // REAL-TIME: my requests changed in another tab
   useEffect(() => listenForChanges("user_" + user.uid, () => setReloadCount((n) => n + 1)), [user.uid]);
@@ -241,7 +251,9 @@ function Requests({ user, notify }) {
               return (
                 <li key={r.id} className={r.status === "open" && !r.expired ? "request-card card" : "request-card card is-closed"}>
                   <div className="request-top">
-                    <div>
+                    <div className="request-crop">
+                      <CropThumb crop={r.crop} fallback={cropPhotos[r.crop]} size={44} />
+                      <div>
                       <h3>
                         {r.quantityKg.toLocaleString("en-PH")} kg <Link to={cropLink(r.crop)}>{r.crop}</Link>
                       </h3>
@@ -250,6 +262,7 @@ function Requests({ user, notify }) {
                         {r.neededBy && ` · needed by ${formatDate(r.neededBy)}`}
                         {` · ${r.maxPricePerKg ? `up to ₱${formatPeso(r.maxPricePerKg)}/kg` : "any price"}`}
                       </p>
+                      </div>
                     </div>
                     <span className={`request-state request-${state === "Open" ? "open" : "closed"}`}>{state}</span>
                   </div>
