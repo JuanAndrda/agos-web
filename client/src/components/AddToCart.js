@@ -1,9 +1,9 @@
-// AddToCart.js: the "kilos + Add to cart" box at the bottom of each Marketplace card.
+// AddToCart.js: the "kilos + Add to cart" box on a listing's own page (ListingDetails.js).
 // It checks the number BEFORE adding: more than 0, a whole number, and not more than the stock.
 // The server checks the same things again at checkout, because the stock can change.
 import { useState } from "react";
 
-// cart and setCart are props from App.js (through Marketplace.js)
+// cart and setCart are props from App.js (through ListingDetails.js)
 function AddToCart({ listing, cart, setCart }) {
   const [kilos, setKilos] = useState("1");
   const [error, setError] = useState("");
@@ -74,7 +74,8 @@ function AddToCart({ listing, cart, setCart }) {
       )}
       {/* role="status" makes screen readers read the message out loud */}
       <p className="cart-note" role="status">
-        {added || (inCart > 0 ? `${inCart} kg in your cart.` : "")}
+        {/* Dec 3 (Juan): no "X kg in your cart." line; only the "Added ..." message after a click */}
+        {added}
       </p>
     </div>
   );

@@ -4587,3 +4587,34 @@ a.chat-name:hover {
     grid-row: 3;
   }
 }
+
+/* The farmer's notes on a listing's page, under a "Description" label (Dec 3) */
+.detail-description {
+  margin: 0 0 16px;
+}
+.detail-description h2 {
+  margin: 0 0 4px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.detail-description p {
+  margin: 0;
+  color: var(--ink-2);
+  white-space: pre-line; /* keeps the farmer's line breaks */
+}
+
+/* No blinking text cursor on plain text (Dec 3, Juan's ask). Some browsers show a cursor in
+   any text you click (Chrome/Edge "caret browsing", F7). caret-color: transparent hides it
+   everywhere, and the boxes you can type in get their cursor back. */
+body {
+  caret-color: transparent;
+}
+input,
+textarea,
+select,
+[contenteditable="true"] {
+  caret-color: auto;
+}

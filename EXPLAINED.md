@@ -1112,3 +1112,9 @@ GET    /api/listings/:id           -> now also says followingListing: true/false
 - **Footer.js:** the Explore links are the SAME as the top bar, in the same order. It reads the `PAGES` list exported from `Navbar.js`, so the two can never be different, then adds Messages, Following and Cart (buyers) and Notifications.
 
 Tests (local emulators): 20 new API checks (follow a listing, price and restock notes, no duplicates, the new dashboard numbers) and 99 new screen checks on a laptop and a phone (4 cards, 5 cards in a row, search bar, Following sections, cart checkmarks and totals, order columns lining up, footer = top bar, no sideways scroll). All the older suites still pass.
+
+### Follow-up (Dec 3, 5 PM)
+
+- **No blinking cursor on plain text.** Some browsers show a text cursor wherever you click (Chrome and Edge "caret browsing"). `body { caret-color: transparent; }` in App.css hides it on all text, and `input, textarea, select { caret-color: auto; }` gives the typing boxes their cursor back.
+- **Description label.** On a listing's page the farmer's notes now sit under a small "DESCRIPTION" label (the same style as Available, Town, Harvest, Posted), instead of in quotes.
+- **No "X kg in your cart." line** under Add to cart. After a click, the short "Added 2 kg to your cart." message still shows, and the cart icon's number shows what is in the cart.

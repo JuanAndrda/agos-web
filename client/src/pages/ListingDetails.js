@@ -168,7 +168,13 @@ function ListingDetails({ user, cart, setCart, notify }) {
               <dd>{listing.createdAt ? formatDate(listing.createdAt) : ""}</dd>
             </div>
           </dl>
-          {listing.notes && <p className="listing-notes">"{listing.notes}"</p>}
+          {/* The farmer's notes, under a "Description" label (Dec 3, Juan's ask) */}
+          {listing.notes && (
+            <div className="detail-description">
+              <h2>Description</h2>
+              <p>{listing.notes}</p>
+            </div>
+          )}
 
           {/* What I can do here depends on who I am */}
           <div className="detail-actions">
