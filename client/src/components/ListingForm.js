@@ -386,7 +386,7 @@ function ListingForm({ initialValues, onSave, onCancel, saveText, locked, restoc
             name="quantityKg"
             type="number"
             min="0"
-            step="0.01"
+            step="any"
             inputMode="decimal"
             value={form.quantityKg}
             onChange={handleChange}

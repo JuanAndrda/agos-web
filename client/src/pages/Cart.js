@@ -264,7 +264,7 @@ function Cart({ cart, setCart, notify }) {
                       type="number"
                       min="0"
                       max={listing.quantityKg}
-                      step="0.01"
+                      step="any"
                       inputMode="decimal"
                       // An empty box is saved as 0, so checkItem() asks for a number
                       value={item.quantityKg || ""}

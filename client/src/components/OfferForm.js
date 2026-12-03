@@ -110,7 +110,7 @@ function OfferForm({ open, buyer, preset, onClose, onSent }) {
               <div className="form-row-2">
                 <div className="field">
                   <label htmlFor="offer-kg">Kilos</label>
-                  <input id="offer-kg" type="number" inputMode="decimal" min="0" step="0.01" max={listing ? listing.quantityKg : undefined} value={kg} onChange={(e) => { setKg(e.target.value); setError(""); }} />
+                  <input id="offer-kg" type="number" inputMode="decimal" min="0" step="any" max={listing ? listing.quantityKg : undefined} value={kg} onChange={(e) => { setKg(e.target.value); setError(""); }} />
                 </div>
                 <div className="field">
                   <label htmlFor="offer-price">Price per kg (₱)</label>

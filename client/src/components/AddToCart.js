@@ -57,7 +57,7 @@ function AddToCart({ listing, cart, setCart, extra = null }) {
           type="number"
           min="0"
           max={left}
-          step="0.01"
+          step="any"
           inputMode="decimal"
           value={kilos}
           onChange={(e) => setKilos(e.target.value)}

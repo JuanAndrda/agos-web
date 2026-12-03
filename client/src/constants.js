@@ -38,6 +38,7 @@ export function hasOwnTitle(listing) {
 // ---- Dec 3: kilos with decimals ----
 // Kilos may be like 1.5, 2.25 or 0.75 (at most 2 decimal places). The server checks the same
 // rule (server/kilos.js). Gives back an error message, or "" when the number is OK.
+// The kilo boxes use step="any": the arrows add or take away 1 kg, and typing 1.5 or 2.25 still works.
 export function kilosProblem(value, max = 100000) {
   const kg = Number(value);
   if (value === "" || value === null || !Number.isFinite(kg) || kg <= 0) return "Enter kilos more than 0, like 5 or 1.5.";

@@ -93,12 +93,15 @@ function ListingDetails({ user, cart, setCart, notify }) {
     }
   }
 
+  // Farmers have no Marketplace in their top bar, so their back link goes to My Listings
+  const back = user.role === "farmer" ? { to: "/my-listings", text: "My Listings" } : { to: "/marketplace", text: "the Marketplace" };
+
   if (loading) return <Loading text="Loading the listing..." />;
   if (error) {
     return (
       <section>
-        <Link to="/marketplace" className="back-link">
-          ← Back to the Marketplace
+        <Link to={back.to} className="back-link">
+          ← Back to {back.text}
         </Link>
         <ErrorMessage message={error} onRetry={() => setReloadCount((n) => n + 1)} />
       </section>
@@ -136,8 +139,8 @@ function ListingDetails({ user, cart, setCart, notify }) {
 
   return (
     <section className="details-page">
-      <Link to="/marketplace" className="back-link">
-        ← Back to the Marketplace
+      <Link to={back.to} className="back-link">
+        ← Back to {back.text}
       </Link>
 
       <div className="listing-detail">

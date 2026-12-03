@@ -234,7 +234,7 @@ function Requests({ user, notify }) {
           <div className="form-row-2">
             <div className="field">
               <label htmlFor="req-kg">Kilos</label>
-              <input id="req-kg" type="number" inputMode="decimal" min="0" step="0.01" value={form.quantityKg} onChange={(e) => setField("quantityKg", e.target.value)} placeholder="e.g. 50" aria-invalid={Boolean(errors.quantityKg)} aria-describedby={errors.quantityKg ? "req-quantityKg-error" : undefined} />
+              <input id="req-kg" type="number" inputMode="decimal" min="0" step="any" value={form.quantityKg} onChange={(e) => setField("quantityKg", e.target.value)} placeholder="e.g. 50" aria-invalid={Boolean(errors.quantityKg)} aria-describedby={errors.quantityKg ? "req-quantityKg-error" : undefined} />
               {fieldError("quantityKg")}
             </div>
             <div className="field">

@@ -16,7 +16,7 @@ import {
 } from "../services/listingsService";
 import { getCropPhotos } from "../services/wikipediaService";
 import { Link } from "react-router-dom";
-import { formatPeso, cropLink, hasOwnTitle } from "../constants";
+import { formatPeso, hasOwnTitle } from "../constants";
 import ListingForm from "../components/ListingForm";
 import Loading from "../components/Loading";
 import ErrorMessage from "../components/ErrorMessage";
@@ -277,25 +277,25 @@ function MyListings({ user, notify }) {
             return (
               <li key={listing.id} className={sold ? "manage-row sold" : "manage-row"}>
                 <div className="manage-item">
-                  {/* The farmer's own photo first, else the crop's Wikipedia photo, else a letter */}
-                  {listing.photoUrl || photos[listing.crop] ? (
-                    <img className="manage-thumb" src={listing.thumbUrl || listing.photoUrl || photos[listing.crop]} alt="" loading="lazy" decoding="async" />
-                  ) : (
-                    <span className="manage-thumb" aria-hidden="true">
-                      {listing.crop[0]}
-                    </span>
-                  )}
+                  {/* Dec 3 night (Juan): the photo and the name open the listing's own page, the same
+                      page buyers see from the Marketplace (/listings/<id>) */}
+                  <Link to={`/listings/${listing.id}`} className="manage-thumb-link" aria-hidden="true" tabIndex={-1}>
+                    {/* The farmer's own photo first, else the crop's Wikipedia photo, else a letter */}
+                    {listing.photoUrl || photos[listing.crop] ? (
+                      <img className="manage-thumb" src={listing.thumbUrl || listing.photoUrl || photos[listing.crop]} alt="" loading="lazy" decoding="async" />
+                    ) : (
+                      <span className="manage-thumb">{listing.crop[0]}</span>
+                    )}
+                  </Link>
                   <div className="manage-name">
                     {/* The title (or the crop, for listings from before titles), then the crop */}
                     <h3>
-                      {hasOwnTitle(listing) ? listing.title : <Link to={cropLink(listing.crop)}>{listing.crop}</Link>}
+                      <Link to={`/listings/${listing.id}`} className="manage-title-link">
+                        {hasOwnTitle(listing) ? listing.title : listing.crop}
+                      </Link>
                       {listing.demo && <span className="demo-badge">Demo</span>}
                     </h3>
-                    {hasOwnTitle(listing) && (
-                      <Link to={cropLink(listing.crop)} className="manage-crop">
-                        {listing.crop}
-                      </Link>
-                    )}
+                    {hasOwnTitle(listing) && <span className="manage-crop">{listing.crop}</span>}
                     {/* The status in words, so it doesn't rely on color alone */}
                     <span className={sold ? "status status-sold" : "status status-available"}>
                       {sold && listing.quantityKg === 0 ? "Sold out" : sold ? "Sold" : "Available"}

@@ -819,7 +819,7 @@ function Orders({ user, notify }) {
               </p>
               <div className="field">
                 <label htmlFor="order-kilos">Kilos</label>
-                <input id="order-kilos" type="number" inputMode="decimal" min="0" step="0.01" value={kilos} onChange={(e) => setKilos(e.target.value)} />
+                <input id="order-kilos" type="number" inputMode="decimal" min="0" step="any" value={kilos} onChange={(e) => setKilos(e.target.value)} />
               </div>
               <p className="offer-total">
                 New total: <strong>₱{formatPeso(Number(kilos) > 0 ? Math.round(Number(kilos) * kilosOrder.pricePerKg * 100) / 100 : 0)}</strong>

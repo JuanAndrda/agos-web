@@ -1226,3 +1226,8 @@ Tests (local emulators): 36 new API checks and 86 new screen checks on a laptop 
 - Click a card (or its title) to open the details box: crop, kilos, target price, budget (kilos × target price), location, needed by, posted, status, notes, and the buyer at the bottom (picture, name, town, how many open requests, Message buyer). `GET /api/requests` now also sends `buyerPhoto`.
 
 Tests (local emulators): 64 new screen checks on a laptop and a phone (ui-test8), and the older tests were updated.
+
+## 29. My Listings rows open the listing page, and kilo arrows step by 1 (Dec 3, late)
+
+- **My Listings:** the photo and the name of each row are now links to `/listings/<id>`, the same details page buyers open from the Marketplace. The farmer sees "This is your listing: manage it on My Listings" there. For farmers the back link on that page says "Back to My Listings" (they have no Marketplace in their top bar); buyers still see "Back to the Marketplace".
+- **Kilo boxes:** they use `step="any"` instead of `step="0.01"`. With "any", the little up and down arrows (and the arrow keys) add or take away **1 kg**, but typing 1.5 or 2.25 still works and is checked by `kilosProblem` in constants.js. The price boxes keep 0.01 steps.
