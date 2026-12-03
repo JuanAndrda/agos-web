@@ -2,9 +2,11 @@
 // "I need 50 kg of Tomato in Oton by Dec 10, up to ₱60 per kg." Farmers see open requests on
 // their Demand page (Demand.js) and can answer with a message or an offer.
 // The page has two parts: the form to post a request, and the list of my requests, where I can
-// close a request (when I found what I needed), open it again, or delete it.
+// edit a request (open or closed), close it (when I found what I needed), open it again, or delete it.
+// Editing uses the SAME form: "Edit" fills the form with the request, and "Save changes" sends
+// PATCH /api/requests/:id with the new fields instead of POST.
 // Endpoints (requestsService.js): GET /api/requests/mine, POST, PATCH and DELETE /api/requests.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { getMyRequests, addRequest, updateRequest, deleteRequest } from "../services/requestsService";
 import { getCrops } from "../services/cropsService";
@@ -63,6 +65,8 @@ function Requests({ user, notify }) {
   const [saveError, setSaveError] = useState("");
   const [busyId, setBusyId] = useState(null);
   const [askDelete, setAskDelete] = useState(null); // the request to delete, or null
+  const [editing, setEditing] = useState(null); // the request being edited, or null = posting a new one
+  const formRef = useRef(null); // the form, so "Edit" can scroll to it on a phone
 
   useEffect(() => {
     document.title = "My requests · AgosUgnayan";
@@ -111,7 +115,31 @@ function Requests({ user, notify }) {
     }
   }
 
-  // CREATE: POST /api/requests
+  // "Edit": fill the form with this request. Empty boxes stay empty (no price = "any price").
+  function startEdit(request) {
+    setEditing(request);
+    setForm({
+      crop: request.crop,
+      quantityKg: String(request.quantityKg),
+      maxPricePerKg: request.maxPricePerKg ? String(request.maxPricePerKg) : "",
+      town: request.town,
+      neededBy: request.neededBy || "",
+      notes: request.notes || "",
+    });
+    setErrors({});
+    setSaveError("");
+    if (formRef.current) formRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  // "Cancel" while editing: back to an empty "Post a request" form, nothing is saved
+  function stopEdit() {
+    setEditing(null);
+    setForm(EMPTY_FORM);
+    setErrors({});
+    setSaveError("");
+  }
+
+  // CREATE: POST /api/requests, or UPDATE: PATCH /api/requests/:id when editing
   async function handleSubmit(event) {
     event.preventDefault();
     const found = checkForm(form);
@@ -120,9 +148,16 @@ function Requests({ user, notify }) {
     if (Object.keys(found).length > 0) return;
     setSaving(true);
     try {
-      await addRequest({ ...form, quantityKg: Number(form.quantityKg) });
+      const data = { ...form, quantityKg: Number(form.quantityKg) };
+      if (editing) {
+        await updateRequest(editing.id, data); // the status (open or closed) stays the same
+        notify(`Your ${form.crop} request is saved.`);
+        setEditing(null);
+      } else {
+        await addRequest(data);
+        notify(`Your request for ${form.crop} is posted. Farmers can see it now.`);
+      }
       setForm(EMPTY_FORM);
-      notify(`Your request for ${form.crop} is posted. Farmers can see it now.`);
       setReloadCount((n) => n + 1);
     } catch (err) {
       setSaveError(err.message);
@@ -152,6 +187,7 @@ function Requests({ user, notify }) {
     try {
       await deleteRequest(request.id);
       setAskDelete(null);
+      if (editing && editing.id === request.id) stopEdit(); // it's gone, so stop editing it
       notify(`Your ${request.crop} request was deleted.`);
       setReloadCount((n) => n + 1);
     } catch (err) {
@@ -179,8 +215,9 @@ function Requests({ user, notify }) {
       </div>
 
       <div className="requests-layout">
-        <form className="card request-form" onSubmit={handleSubmit} noValidate>
-          <h2>Post a request</h2>
+        <form ref={formRef} className={editing ? "card request-form is-editing" : "card request-form"} onSubmit={handleSubmit} noValidate>
+          <h2>{editing ? "Edit your request" : "Post a request"}</h2>
+          {editing && editing.status === "closed" && <p className="help">This request is closed. Saving keeps it closed. Press "Open again" on it if farmers should see it.</p>}
           {saveError && (
             <p className="form-error" role="alert">
               {saveError}
@@ -231,9 +268,16 @@ function Requests({ user, notify }) {
             <p className="help">{form.notes.length} / 200</p>
             {fieldError("notes")}
           </div>
-          <button type="submit" className="btn btn-primary" disabled={saving}>
-            {saving ? "Posting..." : "Post request"}
-          </button>
+          <div className="form-actions">
+            <button type="submit" className="btn btn-primary" disabled={saving}>
+              {editing ? (saving ? "Saving..." : "Save changes") : saving ? "Posting..." : "Post request"}
+            </button>
+            {editing && (
+              <button type="button" className="btn btn-secondary" disabled={saving} onClick={stopEdit}>
+                Cancel
+              </button>
+            )}
+          </div>
         </form>
 
         <div>
@@ -268,6 +312,9 @@ function Requests({ user, notify }) {
                   </div>
                   {r.notes && <p className="listing-notes">"{r.notes}"</p>}
                   <div className="request-actions">
+                    <button type="button" className="btn btn-secondary btn-small" disabled={busyId === r.id || (editing && editing.id === r.id)} onClick={() => startEdit(r)}>
+                      {editing && editing.id === r.id ? "Editing..." : "Edit"}
+                    </button>
                     {r.status === "open" ? (
                       <button type="button" className="btn btn-secondary btn-small" disabled={busyId === r.id} onClick={() => changeStatus(r, "closed")}>
                         Close (I found it)

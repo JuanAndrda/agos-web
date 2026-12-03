@@ -335,6 +335,16 @@ function Messages({ user, notify }) {
           )}
           {chat.messages.map((m) => {
             const mine = m.senderId === user.uid;
+            // An automatic line about an order (accepted, declined, cancelled, kilos changed):
+            // a small grey line in the middle, not a bubble, so it doesn't look like someone typed it.
+            if (m.type === "notice") {
+              return (
+                <li key={m.id} className="chat-notice">
+                  <Link to="/orders">{m.text}</Link>
+                  <span className="bubble-time">{messageTime(m.createdAt)}</span>
+                </li>
+              );
+            }
             return (
               <li key={m.id} className={(mine ? "bubble-row mine" : "bubble-row") + (m.createdAt ? "" : " sending")}>
                 {m.type === "offer" ? (

@@ -19,6 +19,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
+  setOrderKilos,
   getMyOrders,
   getReceivedOrders,
   setOrderStatus,
@@ -87,6 +88,14 @@ function OrderRow({ order, partyLabel, who, cropPhoto, children }) {
         <span className={`order-status order-${order.status}`}>{STATUS_TEXT[order.status]}</span>
       </div>
       <div className="order-actions">{children}</div>
+      {/* Dec 3: why it was declined or cancelled, who did it, and what happened to the kilos */}
+      {(order.status === "declined" || order.status === "cancelled") && order.changedBy && (
+        <p className="order-reason">
+          {order.status === "declined" ? "Declined by the farmer" : `Cancelled by the ${order.changedBy}`}
+          {order.statusReason ? `: "${order.statusReason}"` : "."}
+          {order.stockReturned === false && " The kilos were not put back on the listing."}
+        </p>
+      )}
       {/* After the farmer accepts: the pickup and payment details, for both people */}
       {(order.status === "accepted" || order.status === "completed") && order.pickupDetails && (
         <dl className="order-details">
@@ -138,6 +147,18 @@ function Orders({ user, notify }) {
   const [acceptError, setAcceptError] = useState("");
   const [acceptBusy, setAcceptBusy] = useState(false);
   const [cropPhotos, setCropPhotos] = useState({}); // small Wikipedia photos, like { Tomato: "https://..." }
+  // Dec 3: the box for Decline and Cancel, with a reason. null when closed. Else
+  // { order, status, required, title, text, confirmText, stockChoice, successText }
+  const [reasonBox, setReasonBox] = useState(null);
+  const [reason, setReason] = useState("");
+  const [returnStock, setReturnStock] = useState(true); // the farmer's choice when cancelling an accepted order
+  const [reasonError, setReasonError] = useState("");
+  const [reasonBusy, setReasonBusy] = useState(false);
+  // Dec 3: the "Change kilos" box for a waiting order (buyers). null when closed.
+  const [kilosOrder, setKilosOrder] = useState(null);
+  const [kilos, setKilos] = useState("");
+  const [kilosError, setKilosError] = useState("");
+  const [kilosBusy, setKilosBusy] = useState(false);
 
   useEffect(() => {
     document.title = "Orders · AgosUgnayan";
@@ -316,17 +337,101 @@ function Orders({ user, notify }) {
     if (worked) setAcceptOrder(null); // on an error the box stays open, with what was typed
   }
 
+  // DECLINE, CANCEL (Dec 3): one box for both, with a reason. The reason is optional for a
+  // waiting order and required for an accepted one, because the other person already planned
+  // the pickup. The other person gets the reason in an automatic chat notice.
+  function openReasonBox(box) {
+    setReasonBox(box);
+    setReason("");
+    setReturnStock(true);
+    setReasonError("");
+  }
+
   function askDecline(order) {
-    ask(
-      `Decline ${order.buyerName}'s order?`,
-      <p>
-        The {order.quantityKg} kg go back to your {order.crop} listing so other buyers can order them.{" "}
-        <strong>This can't be undone.</strong>
-      </p>,
-      "Decline order",
-      true,
-      () => changeStatus(order, "declined", `You declined the order. ${order.quantityKg} kg went back to your ${order.crop} listing.`)
-    );
+    openReasonBox({
+      order: order,
+      status: "declined",
+      required: false,
+      title: `Decline ${order.buyerName}'s order?`,
+      text: `The ${order.quantityKg} kg go back to your ${order.crop} listing so other buyers can order them. This can't be undone.`,
+      confirmText: "Decline order",
+      successText: `You declined the order. ${order.quantityKg} kg went back to your ${order.crop} listing.`,
+    });
+  }
+
+  // The buyer cancels a waiting OR an accepted order
+  function askCancel(order) {
+    const accepted = order.status === "accepted";
+    openReasonBox({
+      order: order,
+      status: "cancelled",
+      required: accepted,
+      title: `Cancel your ${order.crop} order?`,
+      text: accepted
+        ? `${order.farmerName} already accepted it and is expecting you. Tell them why. This can't be undone.`
+        : `${order.farmerName} won't get your request for ${order.quantityKg} kg anymore. This can't be undone, but you can order again from the Marketplace.`,
+      confirmText: "Cancel order",
+      successText: `Your ${order.crop} order is cancelled. ${order.farmerName} was told in Messages.`,
+    });
+  }
+
+  // The farmer cancels an ACCEPTED order, like when the buyer didn't come or the crop got damaged
+  function askFarmerCancel(order) {
+    openReasonBox({
+      order: order,
+      status: "cancelled",
+      required: true,
+      stockChoice: true,
+      title: `Cancel ${order.buyerName}'s accepted order?`,
+      text: `Tell ${order.buyerName} why, like "you didn't come for the pickup" or "the crop got damaged". This can't be undone.`,
+      confirmText: "Cancel order",
+      successText: `The order is cancelled. ${order.buyerName} was told in Messages.`,
+    });
+  }
+
+  // "Cancel order" or "Decline order" pressed INSIDE the box: check the reason, then PATCH
+  async function confirmReason() {
+    const text = reason.trim();
+    if (reasonBox.required && text.length < 5) {
+      setReasonError("Write a short reason (at least 5 characters).");
+      return;
+    }
+    setReasonBusy(true);
+    const details = { reason: text };
+    if (reasonBox.stockChoice) details.returnStock = returnStock;
+    const worked = await changeStatus(reasonBox.order, reasonBox.status, reasonBox.successText, details);
+    setReasonBusy(false);
+    if (worked) setReasonBox(null);
+  }
+
+  // CHANGE KILOS (Dec 3): the buyer changes a waiting order instead of cancelling and ordering again
+  function askKilos(order) {
+    setKilosOrder(order);
+    setKilos(String(order.quantityKg));
+    setKilosError("");
+  }
+
+  async function confirmKilos() {
+    const wanted = Number(kilos);
+    if (!Number.isInteger(wanted) || wanted <= 0) {
+      setKilosError("Enter a whole number of kilos, more than 0.");
+      return;
+    }
+    if (wanted === kilosOrder.quantityKg) {
+      setKilosOrder(null); // nothing changed
+      return;
+    }
+    setKilosBusy(true);
+    try {
+      await setOrderKilos(kilosOrder.id, wanted); // PATCH /api/orders/:id/quantity
+      notify(`Your ${kilosOrder.crop} order is now ${wanted} kg. ${kilosOrder.farmerName} was told in Messages.`);
+      setKilosOrder(null);
+      setReloadCount((n) => n + 1);
+    } catch (err) {
+      setKilosError(err.message); // like "The farmer only has 3 kg more."
+    } finally {
+      setKilosBusy(false);
+    }
   }
 
   function askComplete(order) {
@@ -338,19 +443,6 @@ function Orders({ user, notify }) {
       "Mark as completed",
       false,
       () => changeStatus(order, "completed", `The ${order.crop} order is completed. Thank you!`)
-    );
-  }
-
-  function askCancel(order) {
-    ask(
-      `Cancel your ${order.crop} order?`,
-      <p>
-        {order.farmerName} won't get your request for {order.quantityKg} kg anymore. <strong>This can't be undone</strong>,
-        but you can order again from the Marketplace.
-      </p>,
-      "Cancel order",
-      true,
-      () => changeStatus(order, "cancelled", `Your ${order.crop} order is cancelled.`)
     );
   }
 
@@ -434,7 +526,7 @@ function Orders({ user, notify }) {
           </li>
           <li>
             <strong>Accepted</strong>: the farmer agreed and wrote the pickup and payment details. Now you both see
-            each other's contact. It can't be cancelled anymore.
+            each other's contact. It can still be cancelled, but only with a reason, which the other person sees.
           </li>
           <li>
             <strong>Completed</strong>: the buyer picked up and paid. The farmer marks this.
@@ -536,12 +628,21 @@ function Orders({ user, notify }) {
                       </>
                     )}
                     {/* An accepted order can't be declined anymore. When the buyer has picked up and paid,
-                        the farmer marks it completed. That also unlocks the listing. */}
+                        the farmer marks it completed. If the deal falls through, "Cancel order" asks for a
+                        reason and whether to put the kilos back on the listing. */}
                     {order.status === "accepted" && (
-                      <button type="button" className="btn btn-primary" disabled={busyId === order.id} onClick={() => askComplete(order)}>
-                        Mark as completed
-                      </button>
+                      <>
+                        <button type="button" className="btn btn-primary" disabled={busyId === order.id} onClick={() => askComplete(order)}>
+                          Mark as completed
+                        </button>
+                        <button type="button" className="btn btn-ghost btn-danger-text" disabled={busyId === order.id} onClick={() => askFarmerCancel(order)}>
+                          Cancel order
+                        </button>
+                      </>
                     )}
+                    <Link to={`/messages/${order.buyerId}`} className="btn btn-ghost">
+                      Message
+                    </Link>
                     {hideButton(order)}
                   </OrderRow>
                 ) : (
@@ -564,10 +665,18 @@ function Orders({ user, notify }) {
                     }
                   >
                     {order.status === "pending" && (
+                      <button type="button" className="btn btn-secondary" disabled={busyId === order.id} onClick={() => askKilos(order)}>
+                        Change kilos
+                      </button>
+                    )}
+                    {(order.status === "pending" || order.status === "accepted") && (
                       <button type="button" className="btn btn-danger" disabled={busyId === order.id} onClick={() => askCancel(order)}>
                         Cancel order
                       </button>
                     )}
+                    <Link to={`/messages/${order.farmerId}`} className="btn btn-ghost">
+                      Message
+                    </Link>
                     {hideButton(order)}
                   </OrderRow>
                 )
@@ -588,7 +697,7 @@ function Orders({ user, notify }) {
             <div className="accept-form">
               <p>
                 {acceptOrder.quantityKg} kg {acceptOrder.crop} for <strong>₱{formatPeso(acceptOrder.total)}</strong>. After you
-                accept, the buyer sees your number and these details, and the order can't be declined anymore.
+                accept, the buyer sees your number and these details. After that you can only cancel it with a reason.
               </p>
               <div className="field">
                 <label htmlFor="pickup-details">Pickup: where and when</label>
@@ -625,6 +734,80 @@ function Orders({ user, notify }) {
         busy={acceptBusy}
         onConfirm={confirmAccept}
         onCancel={() => setAcceptOrder(null)}
+      />
+
+      {/* Dec 3: the Decline / Cancel box, with the reason (and the farmer's stock choice) */}
+      <ConfirmDialog
+        open={reasonBox !== null}
+        title={reasonBox ? reasonBox.title : ""}
+        message={
+          reasonBox && (
+            <div className="accept-form">
+              <p>{reasonBox.text}</p>
+              <div className="field">
+                <label htmlFor="order-reason">Reason {reasonBox.required ? "" : "(optional)"}</label>
+                <textarea
+                  id="order-reason"
+                  rows="2"
+                  maxLength={200}
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  placeholder={reasonBox.order.buyerId === user.uid ? "e.g. I found the crop nearer to me" : "e.g. Sold out at the market today"}
+                />
+              </div>
+              {reasonBox.stockChoice && (
+                <label className="check-row">
+                  <input type="checkbox" checked={returnStock} onChange={(e) => setReturnStock(e.target.checked)} />
+                  Put the {reasonBox.order.quantityKg} kg back on my {reasonBox.order.crop} listing (uncheck if the crop can't be sold anymore)
+                </label>
+              )}
+              {reasonError && (
+                <p className="form-error" role="alert">
+                  {reasonError}
+                </p>
+              )}
+            </div>
+          )
+        }
+        confirmText={reasonBox ? reasonBox.confirmText : ""}
+        cancelText="Go back"
+        danger
+        busy={reasonBusy}
+        onConfirm={confirmReason}
+        onCancel={() => setReasonBox(null)}
+      />
+
+      {/* Dec 3: the Change kilos box (buyers, waiting orders only) */}
+      <ConfirmDialog
+        open={kilosOrder !== null}
+        title={kilosOrder ? `Change your ${kilosOrder.crop} order` : ""}
+        message={
+          kilosOrder && (
+            <div className="accept-form">
+              <p>
+                Now {kilosOrder.quantityKg} kg × ₱{formatPeso(kilosOrder.pricePerKg)}. The farmer hasn't answered yet, so you
+                can still change it.
+              </p>
+              <div className="field">
+                <label htmlFor="order-kilos">Kilos</label>
+                <input id="order-kilos" type="number" inputMode="numeric" min="1" step="1" value={kilos} onChange={(e) => setKilos(e.target.value)} />
+              </div>
+              <p className="offer-total">
+                New total: <strong>₱{formatPeso(Number(kilos) > 0 ? Number(kilos) * kilosOrder.pricePerKg : 0)}</strong>
+              </p>
+              {kilosError && (
+                <p className="form-error" role="alert">
+                  {kilosError}
+                </p>
+              )}
+            </div>
+          )
+        }
+        confirmText="Save kilos"
+        cancelText="Go back"
+        busy={kilosBusy}
+        onConfirm={confirmKilos}
+        onCancel={() => setKilosOrder(null)}
       />
 
       {/* One "Are you sure?" box for every order action. It opens when "confirm" is set by ask(). */}

@@ -5,7 +5,7 @@
 //    The cart is also saved in the browser (localStorage), so a page reload doesn't empty it.
 // 2. The routes: it decides which page shows for each URL, like the React lesson.
 import { useEffect, useState } from "react";
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { onAuthStateChanged } from "firebase/auth";
 import "./App.css";
 import { auth, firebaseReady } from "./firebase";
@@ -28,6 +28,7 @@ import Following from "./pages/Following";
 import Requests from "./pages/Requests";
 import Demand from "./pages/Demand";
 import Messages from "./pages/Messages";
+import NotFound from "./pages/NotFound";
 import Loading from "./components/Loading";
 
 // The cart is saved in the browser's localStorage, one cart per person: "agos-cart-<their uid>".
@@ -242,8 +243,8 @@ function App() {
               </ProtectedRoute>
             }
           />
-          {/* Any other URL goes back to the landing page */}
-          <Route path="*" element={<Navigate to="/" replace />} />
+          {/* Any other address: a "Page not found" page with a way back (NotFound.js) */}
+          <Route path="*" element={checkingLogin ? <Loading /> : <NotFound user={user} />} />
         </Routes>
       </MainLayout>
     </BrowserRouter>

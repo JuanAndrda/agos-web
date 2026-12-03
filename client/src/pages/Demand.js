@@ -171,7 +171,7 @@ function Demand({ user }) {
                     Send offer
                   </Link>
                 ) : (
-                  <Link to="/my-listings" className="btn btn-secondary btn-small" title={`Post a ${r.crop} listing first, then you can send an offer`}>
+                  <Link to={`/my-listings?newCrop=${encodeURIComponent(r.crop)}`} className="btn btn-secondary btn-small" title={`Post a ${r.crop} listing first, then you can send an offer`}>
                     Post {r.crop} first
                   </Link>
                 )}

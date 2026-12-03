@@ -941,3 +941,63 @@ If a picture can't load (for example, the listing was deleted), `onError` moves 
 **Server location (vercel.json):** `"regions": ["sin1"]` runs our Express server in Singapore instead of the USA. Before, one small database read took about 260 ms because the server was far from our Firestore database; Singapore is close to the database and to our users in Iloilo.
 
 Tests (local emulators): 96 API checks and 136 screen checks at 1366, 1024, 390 and 360 px wide, all passing.
+
+## 23. Review fixes: cancelling orders, stock, notices, editing, and clearer pages (Dec 3)
+
+We reviewed every page for both roles. These are the fixes, and why each one follows a usability rule (Nielsen's 10 heuristics).
+
+### 1. Cancelling an order (server/orders.js, PATCH /api/orders/:id)
+
+The order statuses now work like this:
+
+```
+pending  --farmer Accept-->  accepted  --farmer Mark as completed-->  completed
+pending  --farmer Decline--> declined
+pending  --buyer Cancel-->   cancelled
+accepted --buyer OR farmer Cancel (with a reason)--> cancelled      (NEW)
+```
+
+Before, an accepted order could never be cancelled, so a no-show buyer or a damaged crop left it stuck forever.
+
+| Who | What they can do | Reason |
+| --- | --- | --- |
+| Buyer, waiting order | Cancel | optional |
+| Buyer, accepted order | Cancel | required (at least 5 characters), because the farmer is expecting them |
+| Farmer, waiting order | Decline (not "cancel": the server answers 409 "Use Decline instead") | optional |
+| Farmer, accepted order | Cancel, and choose: put the kilos back on the listing, or not (the crop got damaged) | required |
+| Anyone, completed/declined/cancelled order | nothing: these are final (409 Conflict) | |
+
+The order saves who changed it (`changedBy`), when (`changedAt`), and why (`statusReason`). The Orders page shows it under the order, like *Cancelled by the farmer: "The typhoon damaged the squash"*.
+
+### 2. Stock: the kilos go back exactly once
+
+Everything happens inside ONE Firestore **transaction** (all reads first, then all writes):
+
+1. Read the order. If it is already declined, cancelled or completed, stop with 409. So pressing "Cancel" twice, or the buyer and farmer cancelling at the same moment, can only work once (we tested both at the same time: one 200, one 409).
+2. Read the listing. `putKilosBack()` adds the kilos. If the listing was "sold" at 0 kg, it becomes "available" again, so buyers see it on the Marketplace.
+3. Save `stockReturned: true` on the order: a second guard that says "these kilos are already back".
+
+If the listing was deleted, nothing is put back and the order still cancels. After the transaction, `tellPages()` sends the live signal, so every open page (Marketplace, My Listings, Orders) updates at once.
+
+### 3. Order notices in Messages (sendOrderNotice in messages.js)
+
+When an order is accepted, declined, cancelled, or its kilos change, the server adds an automatic line to the chat of the buyer and farmer, like *"Order cancelled by the buyer: 5 kg Okra. Reason: My truck broke down"*. It counts as unread, so the other person sees the number on the chat icon (visibility of system status). Messages.js shows it as a small grey line in the middle (`.chat-notice`), not as a bubble, so nobody thinks a person typed it. Clicking it opens Orders.
+
+### 4. Editing instead of cancelling and starting again
+
+- **Change kilos** (buyer, waiting order only): `PATCH /api/orders/:id/quantity` with `{ quantityKg }`. In a transaction: more kilos take from the listing (409 if there isn't enough), fewer kilos go back. The farmer gets a notice. After the farmer accepts, the kilos are locked, because the farmer already agreed to that amount.
+- **Edit a crop request** (buyer, open OR closed): the "Edit" button fills the same form, which then says "Edit your request" and "Save changes" and sends `PATCH /api/requests/:id` instead of `POST`. A closed request stays closed (user control and freedom: "Cancel" leaves without saving).
+- Offers in chat stay "Withdraw and send a new one", and chat messages stay as sent, so nobody's earlier words change under them.
+
+### 5. Smaller fixes
+
+| Problem | Fix | Heuristic |
+| --- | --- | --- |
+| The cart (saved in the browser) kept old prices and kilos | Cart.js asks `GET /api/listings/:id` for each item when it opens and on each live signal (`Promise.allSettled`, so one failure doesn't stop the rest). It shows "The price changed from ₱35 to ₱40", and a deleted or sold-out item must be removed before sending. A 404 is how we know it was deleted (`error.status` in readResponse.js). | Visibility of system status, error prevention |
+| A buyer opening /my-listings was sent to another page with no reason | ProtectedRoute.js now says "This page is for farmers" with buttons to the right places | Help users recognize and recover from errors |
+| A wrong address quietly went to the home page | NotFound.js: "We can't find this page" with the address and a way back | Same |
+| "Post Tomato first" on Demand opened an empty form | It goes to `/my-listings?newCrop=Tomato`; the form opens with Tomato chosen (`startCrop` in ListingForm.js) | Recognition rather than recall |
+| No quick way to talk about an order | A "Message" button on each order | Flexibility and efficiency |
+| The top bar said "Prices" but the page says "Market Prices"; Messages was in the account menu AND the chat icon | Same name everywhere; one way to Messages | Consistency and standards |
+
+Tests (local emulators): 35 new API checks and 59 new screen checks (laptop and phone), plus all the earlier checks, all passing.

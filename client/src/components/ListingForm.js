@@ -74,9 +74,12 @@ function checkForm(form, crops) {
 // "locked" is true when buyers have waiting or accepted orders on this listing (from My Listings).
 // Then the crop, price and town boxes are turned off, because the server won't allow changing them.
 // restock = true when the farmer pressed "Restock" on a sold listing (see MyListings.js)
-function ListingForm({ initialValues, onSave, onCancel, saveText, locked, restock = false }) {
+// startCrop (Dec 3): a NEW listing that starts with this crop chosen, like "Tomato" when the farmer
+// came from "Post Tomato first" on the Demand page. The farmer can still change it.
+function ListingForm({ initialValues, onSave, onCancel, saveText, locked, restock = false, startCrop = "" }) {
   const editing = Boolean(initialValues);
-  const [form, setForm] = useState({ ...EMPTY_FORM, ...initialValues });
+  const startValues = { ...EMPTY_FORM, ...(startCrop ? { crop: startCrop, title: startCrop } : {}), ...initialValues };
+  const [form, setForm] = useState(startValues);
   const [askDiscard, setAskDiscard] = useState(false); // true = the "Discard your changes?" box is open
   // The farmer's own photo. "newPhoto" = a photo chosen now (a small data URL), "removePhoto" =
   // the old photo should go. "currentPhoto" = the photo the listing already has (edit form only).
@@ -202,7 +205,7 @@ function ListingForm({ initialValues, onSave, onCancel, saveText, locked, restoc
 
   // Did the farmer type or change anything? We compare each field with how the form started.
   function hasChanges() {
-    const start = { ...EMPTY_FORM, ...initialValues };
+    const start = startValues;
     if (newPhoto || removePhoto) return true;
     return Object.keys(EMPTY_FORM).some((name) => String(form[name] || "") !== String(start[name] || ""));
   }

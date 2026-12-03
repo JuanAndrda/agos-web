@@ -40,8 +40,12 @@ export async function readResponse(response) {
     throw new Error(data.error || "You are not allowed to do this.");
   }
   if (response.status === 404) {
-    // 404 Not Found: the thing we asked for doesn't exist, like a deleted listing
-    throw new Error(data.error || "We couldn't find that. It may have been deleted.");
+    // 404 Not Found: the thing we asked for doesn't exist, like a deleted listing.
+    // We also keep the number on the error, so a page can tell "deleted" apart from other problems
+    // (the Cart does this, to mark a listing the farmer deleted).
+    const error = new Error(data.error || "We couldn't find that. It may have been deleted.");
+    error.status = 404;
+    throw error;
   }
   if (response.status === 409) {
     // 409 Conflict: the data changed in the meantime, like a crop that just sold out

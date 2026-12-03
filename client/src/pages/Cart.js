@@ -2,15 +2,26 @@
 // as order requests with ONE call: POST /api/orders. The server checks the stock again inside a
 // Firestore transaction (server/orders.js), because another buyer may have ordered in the meantime.
 // Remove has an Undo button in its pop-up message. "Clear cart" removes everything, so it asks first.
+//
+// Dec 3: the cart is saved in the browser, so an item may be old: the farmer may have changed the
+// price, sold some kilos, or deleted the listing since. So when the Cart opens (and when any listing
+// changes, through the live signal), it asks GET /api/listings/:id for each item and uses the NEW
+// price and kilos. A changed price gets a note; a sold-out or deleted item must be removed before
+// sending (Nielsen: visibility of system status, error prevention).
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { placeOrders } from "../services/ordersService";
+import { getListing } from "../services/listingsService";
+import { listenForChanges } from "../services/liveService";
 import { formatPeso } from "../constants";
 import ErrorMessage from "../components/ErrorMessage";
 import ConfirmDialog from "../components/ConfirmDialog";
 
 // Checks one cart item. Returns a message, or "" when it is OK.
-function checkItem(item) {
+// "check" is what the Cart learned from the server: { gone: true } or { soldOut: true } (or nothing).
+function checkItem(item, check) {
+  if (check && check.gone) return "The farmer deleted this listing. Remove it to send the rest.";
+  if (check && check.soldOut) return "This crop is sold out now. Remove it to send the rest.";
   const kilos = item.quantityKg;
   if (!Number.isInteger(kilos) || kilos <= 0) return "Enter whole kilos, more than 0.";
   if (kilos > item.listing.quantityKg) return `Only ${item.listing.quantityKg} kg left.`;
@@ -23,10 +34,55 @@ function Cart({ cart, setCart, notify }) {
   const [error, setError] = useState("");
   const [sentCount, setSentCount] = useState(0); // how many orders were sent (0 = none yet)
   const [askClear, setAskClear] = useState(false); // true = the "Clear your cart?" box is open
+  const [checks, setChecks] = useState({}); // what changed per item, like { abc123: { oldPrice: 50 } }
+  const [refreshCount, setRefreshCount] = useState(0); // +1 = check the items again
 
   useEffect(() => {
     document.title = "Cart · AgosUgnayan";
   }, []);
+
+  // REAL-TIME: a listing changed somewhere (a sale, a new price): check the items again
+  useEffect(() => listenForChanges("listings", () => setRefreshCount((n) => n + 1)), []);
+
+  // Check every item with the server: GET /api/listings/:id for each one, all at the same time.
+  // Promise.allSettled waits for ALL of them, even when some fail (Promise.all would stop at the
+  // first failure). A 404 means the farmer deleted the listing.
+  useEffect(() => {
+    if (cart.length === 0) return;
+    let stale = false;
+    const ids = cart.map((item) => item.listing.id);
+    Promise.allSettled(ids.map((id) => getListing(id))).then((results) => {
+      if (stale) return;
+      const fresh = {}; // id -> the listing as it is now
+      const newChecks = {};
+      results.forEach((result, i) => {
+        const id = ids[i];
+        const old = cart.find((item) => item.listing.id === id);
+        if (result.status === "fulfilled") {
+          const listing = result.value.listing;
+          fresh[id] = listing;
+          const check = {};
+          // Keep the FIRST price the buyer saw, so the note still shows after the next check
+          const firstPrice = checks[id] && checks[id].oldPrice !== undefined ? checks[id].oldPrice : old.listing.pricePerKg;
+          if (firstPrice !== listing.pricePerKg) check.oldPrice = firstPrice;
+          if (listing.status !== "available" || listing.quantityKg <= 0) check.soldOut = true;
+          newChecks[id] = check;
+        } else if (result.reason.status === 404) {
+          newChecks[id] = { gone: true };
+        }
+        // Any other problem (like no internet): keep the saved copy, the server checks again on send
+      });
+      setChecks(newChecks);
+      // Put the new price and kilos in the cart. The updater gets the newest cart, so a kilos box
+      // the buyer changed meanwhile is kept.
+      setCart((current) => current.map((item) => (fresh[item.listing.id] ? { ...item, listing: { ...item.listing, ...fresh[item.listing.id] } } : item)));
+    });
+    return () => {
+      stale = true;
+    };
+    // Only when the page opens and on each live signal, not on every kilos change
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshCount]);
 
   // Change the kilos of one item (the number box)
   function changeQuantity(listingId, quantityKg) {
@@ -50,8 +106,17 @@ function Cart({ cart, setCart, notify }) {
   }
 
   // The total of the whole cart: add up kilos × price of every item with reduce()
-  const total = cart.reduce((sum, item) => sum + (item.quantityKg || 0) * item.listing.pricePerKg, 0);
-  const hasProblem = cart.some((item) => checkItem(item) !== "");
+  // Items the farmer deleted or sold out don't count in the total
+  function unavailable(item) {
+    const check = checks[item.listing.id];
+    return Boolean(check && (check.gone || check.soldOut));
+  }
+  const total = cart.reduce((sum, item) => (unavailable(item) ? sum : sum + (item.quantityKg || 0) * item.listing.pricePerKg), 0);
+  const hasProblem = cart.some((item) => checkItem(item, checks[item.listing.id]) !== "");
+  const changedCount = cart.filter((item) => {
+    const check = checks[item.listing.id];
+    return check && (check.gone || check.soldOut || check.oldPrice !== undefined);
+  }).length;
 
   async function handleCheckout() {
     setSending(true);
@@ -64,6 +129,7 @@ function Cart({ cart, setCart, notify }) {
     } catch (err) {
       console.error(err);
       setError(err.message); // 409 Conflict, like "Only 3 kg of Tomato from Ana Reyes is left. Lower the quantity."
+      setRefreshCount((n) => n + 1); // get the newest kilos and prices, so the cart shows what changed
     } finally {
       setSending(false);
     }
@@ -85,6 +151,12 @@ function Cart({ cart, setCart, notify }) {
         </p>
       )}
       {error && <ErrorMessage message={error} />}
+      {changedCount > 0 && (
+        <p className="notice-box" role="status">
+          {changedCount === 1 ? "1 item changed" : `${changedCount} items changed`} since you added {changedCount === 1 ? "it" : "them"}. The
+          cart now shows the farmers' newest prices and kilos. See the notes below.
+        </p>
+      )}
 
       {cart.length === 0 ? (
         <div className="empty">
@@ -100,10 +172,11 @@ function Cart({ cart, setCart, notify }) {
           <ul className="cart-list">
             {cart.map((item) => {
               const { listing } = item;
-              const problem = checkItem(item);
+              const check = checks[listing.id] || {};
+              const problem = checkItem(item, check);
               const inputId = `cart-kilos-${listing.id}`;
               return (
-                <li key={listing.id} className="cart-item">
+                <li key={listing.id} className={check.gone || check.soldOut ? "cart-item is-unavailable" : "cart-item"}>
                   <div className="cart-item-info">
                     <strong>{listing.title || listing.crop}</strong>
                     <span className="muted">
@@ -111,6 +184,17 @@ function Cart({ cart, setCart, notify }) {
                       {listing.ownerName} · {listing.town}
                     </span>
                     <span className="muted small">₱{formatPeso(listing.pricePerKg)} per kg · {listing.quantityKg} kg available</span>
+                    {/* Deleted or sold out: the message goes under the crop name, where there is room */}
+                    {unavailable(item) && (
+                      <p id={`${inputId}-error`} className="field-error">
+                        {problem}
+                      </p>
+                    )}
+                    {check.oldPrice !== undefined && (
+                      <span className="cart-note">
+                        The price changed from ₱{formatPeso(check.oldPrice)} to ₱{formatPeso(listing.pricePerKg)} per kg.
+                      </span>
+                    )}
                   </div>
                   <div className="cart-item-kilos">
                     <label htmlFor={inputId}>Kilos</label>
@@ -123,18 +207,21 @@ function Cart({ cart, setCart, notify }) {
                       inputMode="numeric"
                       // An empty box is saved as 0, so checkItem() asks for a number
                       value={item.quantityKg || ""}
+                      disabled={check.gone || check.soldOut}
                       onChange={(e) => changeQuantity(listing.id, Number(e.target.value))}
                       aria-invalid={Boolean(problem)}
                       aria-describedby={problem ? `${inputId}-error` : undefined}
                     />
-                    {problem && (
+                    {/* A wrong kilos number: the message goes under the box */}
+                    {problem && !unavailable(item) && (
                       <p id={`${inputId}-error`} className="field-error">
                         {problem}
                       </p>
                     )}
                   </div>
                   <p className="cart-item-total">
-                    <span className="cell-label">Subtotal</span>₱{formatPeso((item.quantityKg || 0) * listing.pricePerKg)}
+                    <span className="cell-label">Subtotal</span>
+                    {unavailable(item) ? "Not counted" : `₱${formatPeso((item.quantityKg || 0) * listing.pricePerKg)}`}
                   </p>
                   <button
                     type="button"

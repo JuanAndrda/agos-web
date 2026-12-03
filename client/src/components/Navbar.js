@@ -10,6 +10,8 @@
 //     each one an icon over a short word, like the tabs of a phone app.
 //   - The name, the role and "Log out" moved into a small menu that opens from the round
 //     account button (the initials). It closes when you click outside it or press Esc.
+//     (Messages is NOT in this menu: the chat icon beside it already opens Messages.)
+//   - The Prices page is called "Market Prices" on a laptop, the same as its page title.
 // "Log out" still asks "Are you sure?" first (ConfirmDialog), so a wrong click doesn't log you out.
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
@@ -33,7 +35,7 @@ function Icon({ children, size = 22 }) {
 const PAGES = [
   { to: "/", label: "Dashboard", short: "Home", end: true, roles: ["farmer", "buyer"], icon: <path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" /> },
   { to: "/marketplace", label: "Marketplace", short: "Market", roles: ["farmer", "buyer"], icon: <path d="M4 9l1.5-5h13L20 9M4 9h16M4 9v11h16V9M9 20v-6h6v6" /> },
-  { to: "/prices", label: "Prices", short: "Prices", roles: ["farmer", "buyer"], icon: <path d="M4 19V5M4 19h16M8 15l4-4 3 3 5-6" /> },
+  { to: "/prices", label: "Market Prices", short: "Prices", roles: ["farmer", "buyer"], icon: <path d="M4 19V5M4 19h16M8 15l4-4 3 3 5-6" /> },
   { to: "/my-listings", label: "My Listings", short: "Listings", roles: ["farmer"], icon: <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" /> },
   { to: "/demand", label: "Demand", short: "Demand", roles: ["farmer"], icon: <path d="M3 12h4l3 8 4-16 3 8h4" /> },
   { to: "/requests", label: "Requests", short: "Requests", roles: ["buyer"], icon: <path d="M9 4h6l1 2h3v15H5V6h3zM9 12h6M9 16h4" /> },
@@ -206,9 +208,6 @@ function Navbar({ user, cart, notify }) {
                         My public profile
                       </Link>
                     )}
-                    <Link to="/messages" className="account-menu-item">
-                      Messages
-                    </Link>
                     <button
                       type="button"
                       className="account-menu-item account-logout"

@@ -22,6 +22,7 @@ function orderToJson(doc) {
     crop: cleanCropName(data.crop),
     thumbUrl: photoUrl(data.listingId, data.photoVersion, true),
     createdAt: data.createdAt ? data.createdAt.toDate().toISOString() : null,
+    changedAt: data.changedAt ? data.changedAt.toDate().toISOString() : null,
   };
 }
 

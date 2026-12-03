@@ -6,6 +6,7 @@
 // listing goes back on the Marketplace. The page also updates by itself (real-time) when a buyer
 // orders, or when the farmer changes a listing in another tab (listenForChanges, liveService.js).
 import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   getMyListings,
   addListing,
@@ -48,6 +49,20 @@ function MyListings({ user, notify }) {
   const [busyId, setBusyId] = useState(null); // the listing that is being changed right now
   const [toDelete, setToDelete] = useState(null); // the listing in the "Delete?" box, or null
   const [photos, setPhotos] = useState({}); // like { Tomato: "https://upload.wikimedia.org/..." }
+  // Dec 3: /my-listings?newCrop=Tomato (from "Post Tomato first" on the Demand page) opens the
+  // "Post a crop" form with Tomato already chosen. We remove ?newCrop= right away, so a reload
+  // or the Back button doesn't open the form again.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [startCrop, setStartCrop] = useState("");
+  useEffect(() => {
+    const crop = searchParams.get("newCrop");
+    if (crop) {
+      setStartCrop(crop);
+      setFormMode("add");
+      setSearchParams({}, { replace: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // The name in the browser tab
   useEffect(() => {
@@ -129,6 +144,7 @@ function MyListings({ user, notify }) {
       throw err; // ListingForm catches it and shows the message, like "Only farmers can do this." (403)
     }
     setFormMode(null);
+    setStartCrop("");
     loadListings();
   }
 
@@ -196,10 +212,14 @@ function MyListings({ user, notify }) {
           initialValues={formMode === "add" ? undefined : formMode}
           saveText={formMode === "add" ? "Post listing" : restocking ? "Put back on sale" : "Save changes"}
           restock={restocking}
+          startCrop={formMode === "add" ? startCrop : ""}
           // Locked = buyers have waiting or accepted orders on it, so crop, price and town can't change
           locked={formMode !== "add" && formMode.pendingOrders + formMode.acceptedOrders > 0}
           onSave={handleSave}
-          onCancel={() => setFormMode(null)}
+          onCancel={() => {
+            setFormMode(null);
+            setStartCrop(""); // the next "+ Post a crop" starts empty
+          }}
         />
       )}
 

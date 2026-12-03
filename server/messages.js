@@ -9,6 +9,7 @@
 //
 // A message is either
 //   type "text":  { text }
+//   type "notice": { text }, an automatic line about an order (see sendOrderNotice below)
 //   type "offer": { offer: { listingId, crop, title, quantityKg, pricePerKg, total,
 //                            pickupDetails, paymentDetails, status, orderId } }
 // An OFFER is the farmer saying "I can sell you 20 kg of my Tomato at ₱55/kg, pick up at...".
@@ -85,6 +86,22 @@ async function saveMessage(me, chat, message, preview) {
   await batch.commit();
   await tellPages([me.uid, chat.other.id], false); // both people's open pages reload
   return messageRef.id;
+}
+
+// ORDER NOTICES (Dec 3): when an order is accepted, declined, cancelled or its kilos change,
+// orders.js posts a short automatic message in the chat of the buyer and the farmer, like
+// "Order declined: 5 kg Tomato. Reason: sold out at the market". It is a message of type
+// "notice", so the other person's Messages icon shows a new unread number, and Messages.js
+// shows it as a small grey line instead of a chat bubble.
+// "me" = the person who made the change (req.user). A failed notice never undoes the order change.
+export async function sendOrderNotice(me, otherId, text) {
+  try {
+    const chat = await findChat(me, otherId);
+    if (chat.error) return;
+    await saveMessage(me, chat, { type: "notice", text: text }, text);
+  } catch (error) {
+    console.error("The order notice wasn't sent:", error);
+  }
 }
 
 function messageToJson(doc) {

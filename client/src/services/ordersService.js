@@ -98,3 +98,18 @@ export async function hideFinishedOrders() {
   });
   return readResponse(response);
 }
+
+// UPDATE: PATCH /api/orders/abc123/quantity -> the buyer changes the kilos of a WAITING order (Dec 3)
+// Success: 200 OK with the changed order. Not enough stock: 409 Conflict.
+export async function setOrderKilos(id, quantityKg) {
+  const token = await auth.currentUser.getIdToken();
+  const response = await fetch("/api/orders/" + id + "/quantity", {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: "Bearer " + token,
+    },
+    body: JSON.stringify({ quantityKg: quantityKg }),
+  });
+  return readResponse(response);
+}

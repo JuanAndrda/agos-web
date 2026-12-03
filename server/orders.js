@@ -17,6 +17,7 @@ import { readPageQuery, paginate } from "./paginate.js";
 import { cleanCropName } from "./crops.js";
 import { tellPages } from "./live.js";
 import { photoUrl } from "./photos.js";
+import { sendOrderNotice } from "./messages.js";
 
 const router = express.Router();
 const MAX_ITEMS = 20; // the most different listings in one checkout
@@ -32,6 +33,7 @@ function toJson(doc) {
     crop: cleanCropName(data.crop),
     thumbUrl: photoUrl(data.listingId, data.photoVersion, true),
     createdAt: data.createdAt ? data.createdAt.toDate().toISOString() : null,
+    changedAt: data.changedAt ? data.changedAt.toDate().toISOString() : null, // when it was last answered
   };
 }
 
@@ -312,34 +314,60 @@ router.patch("/:id/hidden", requireLogin, async (req, res) => {
   }
 });
 
+// "5 kg Tomato" or "5 kg Pedro's Tomato (Tomato)", for the automatic chat notices
+function orderName(order) {
+  const title = order.title && order.title !== order.crop ? `${order.title} (${order.crop})` : order.crop;
+  return `${order.quantityKg} kg ${title}`;
+}
+
+// Puts kilos back on a listing inside a transaction (declined, cancelled, or fewer kilos).
+// "listing" was read with transaction.get() before any write. A deleted listing gets nothing.
+// A listing that was sold out ONLY because of orders (status "sold" and 0 kg) goes back on the
+// Marketplace. A listing the farmer marked as sold while it still had kilos stays sold.
+function putKilosBack(transaction, listing, kilos) {
+  if (!listing.exists) return false;
+  const stock = listing.data();
+  const changes = { quantityKg: Math.round((stock.quantityKg + kilos) * 100) / 100 };
+  if (stock.status === "sold" && stock.quantityKg === 0) changes.status = "available";
+  transaction.update(listing.ref, changes);
+  return true;
+}
+
 // ---- PATCH /api/orders/:id: change an order's status ----
-// React sends { status: "..." }. The allowed changes (like steps in a story):
-//   pending  -> accepted   (the farmer agrees)
-//   pending  -> declined   (the farmer says no)          -> the kilos go back to the listing
-//   pending  -> cancelled  (the buyer changes their mind) -> the kilos go back to the listing
+// React sends { status: "...", reason: "..." }. The allowed changes (like steps in a story):
+//   pending  -> accepted   (the farmer agrees; needs pickupDetails and paymentDetails)
+//   pending  -> declined   (the farmer says no; reason optional)            -> kilos go back
+//   pending  -> cancelled  (the buyer changes their mind; reason optional)  -> kilos go back
+//   accepted -> cancelled  (Dec 3: the buyer OR the farmer, with a reason, like "the buyer didn't
+//                           come" or "the crop got damaged")                -> kilos go back,
+//                           unless the farmer says { returnStock: false } (spoiled crops)
 //   accepted -> completed  (the farmer: the buyer picked up and paid; the deal is done)
-// Accepting (Dec 2) also needs { pickupDetails, paymentDetails }: where and when to pick up the
-// crop, and how to pay. Both people see them on the order, together with each other's contact.
-// An accepted order can't be declined or cancelled anymore: both sides must honor the deal.
+// Declined, cancelled and completed are FINAL: they never change again.
+// After a change, the other person gets an automatic notice in their chat (sendOrderNotice).
 router.patch("/:id", requireLogin, async (req, res) => {
   // 1. Check the data
-  const status = req.body && req.body.status;
+  const body = req.body || {};
+  const status = body.status;
   if (!["accepted", "declined", "cancelled", "completed"].includes(status)) {
     return res.status(400).json({ error: 'Status must be "accepted", "declined", "cancelled" or "completed".' }); // 400
   }
   // Accepting needs the pickup and payment details (5 to 300 characters each)
-  const pickupDetails = String((req.body && req.body.pickupDetails) || "").trim();
-  const paymentDetails = String((req.body && req.body.paymentDetails) || "").trim();
+  const pickupDetails = String(body.pickupDetails || "").trim();
+  const paymentDetails = String(body.paymentDetails || "").trim();
   if (status === "accepted" && (pickupDetails.length < 5 || pickupDetails.length > 300)) {
     return res.status(400).json({ error: "Write where and when the buyer can pick up the crop (5 to 300 characters)." }); // 400
   }
   if (status === "accepted" && (paymentDetails.length < 5 || paymentDetails.length > 300)) {
     return res.status(400).json({ error: "Write how the buyer should pay (5 to 300 characters)." }); // 400
   }
+  const reason = String(body.reason || "").trim();
+  if (reason.length > 200) {
+    return res.status(400).json({ error: "Keep the reason under 200 characters." }); // 400
+  }
 
   try {
-    // 2. A transaction again, because we may change the order AND its listing's stock together.
-    //    Like POST, it gives back { status, error } or { status: 200, order }.
+    // 2. A transaction, because we may change the order AND its listing's stock together.
+    //    It gives back { status, error } or { status: 200, order }.
     const result = await adminDb.runTransaction(async (transaction) => {
       // 2a. READ the order
       const orderRef = adminDb.collection("orders").doc(req.params.id);
@@ -348,70 +376,140 @@ router.patch("/:id", requireLogin, async (req, res) => {
         return { status: 404, error: "This order doesn't exist anymore." }; // 404 Not Found
       }
       const data = order.data();
-
-      // 2b. CHECK who may do what
       const isBuyer = data.buyerId === req.user.uid;
       const isFarmer = data.farmerId === req.user.uid;
-      if (status === "cancelled" && !isBuyer) {
-        return { status: 403, error: "Only the buyer can cancel this order." }; // 403 Forbidden
-      }
-      if (status !== "cancelled" && !isFarmer) {
-        return { status: 403, error: "Only the farmer who sells this crop can accept, decline or complete the order." };
+      if (!isBuyer && !isFarmer) {
+        return { status: 403, error: "This isn't your order." }; // 403 Forbidden
       }
 
-      // 2c. CHECK that this step is allowed from the order's current status
-      if (status === "completed" && data.status !== "accepted") {
-        // 409 Conflict: only an accepted order can be completed
-        return { status: 409, error: `Only an accepted order can be marked as completed. This one is ${data.status}.` };
+      // 2b. CHECK who may do what, from which status. "from" = the order's status now.
+      const from = data.status;
+      if (["declined", "cancelled", "completed"].includes(from)) {
+        // 409 Conflict: a finished order never changes again
+        return { status: 409, error: `This order is already ${from}, so it can't change now.` };
       }
-      if (status !== "completed" && data.status !== "pending") {
-        // 409 Conflict: the order already changed, so this change doesn't fit anymore
-        let message = `This order is already ${data.status}, so it can't change now.`;
-        if (data.status === "accepted") {
-          message = "This order is already accepted, so it can't be declined or cancelled. The farmer and the buyer agreed on it.";
-        }
-        return { status: 409, error: message };
+      if ((status === "accepted" || status === "declined") && !isFarmer) {
+        return { status: 403, error: "Only the farmer who sells this crop can accept or decline the order." };
+      }
+      if ((status === "accepted" || status === "declined") && from !== "pending") {
+        return { status: 409, error: `This order is already ${from}. Only a waiting order can be accepted or declined.` };
+      }
+      if (status === "completed" && !isFarmer) {
+        return { status: 403, error: "Only the farmer can mark the order as completed." };
+      }
+      if (status === "completed" && from !== "accepted") {
+        return { status: 409, error: `Only an accepted order can be marked as completed. This one is ${from}.` };
+      }
+      if (status === "cancelled" && isFarmer && from === "pending") {
+        // The farmer says no to a waiting order with "Decline", so the buyer sees the right word
+        return { status: 409, error: "This order is still waiting. Use Decline instead." };
+      }
+      if (status === "cancelled" && from === "accepted" && reason.length < 5) {
+        // An accepted order is an agreement, so cancelling it needs a short reason for the other person
+        return { status: 400, error: "Write a short reason (at least 5 characters), so the other person knows why." };
       }
 
-      // Declined and cancelled orders give the kilos back, so we read the listing too
-      const putBack = status === "declined" || status === "cancelled";
-      const listingRef = adminDb.collection("listings").doc(data.listingId);
-      let listing = null;
-      if (putBack) listing = await transaction.get(listingRef);
+      // 2c. Do the kilos go back to the listing? Yes for declined and cancelled, except when the
+      //     farmer cancels an accepted order and says the crop can't be sold anymore.
+      const farmerKeepsOut = status === "cancelled" && isFarmer && from === "accepted" && body.returnStock === false;
+      const putBack = (status === "declined" || status === "cancelled") && !farmerKeepsOut && data.stockReturned !== true;
+      // A transaction must do ALL its reads before any write, so read the listing now
+      const listing = putBack ? await transaction.get(adminDb.collection("listings").doc(data.listingId)) : null;
 
-      // 2d. WRITE: the new status, and the kilos go back to the listing
-      // STOCK COMES BACK ONLY ONCE: we reach this line only if the order was still "pending"
-      // (checked above), and this transaction changes it away from "pending" in the same step.
-      // If two clicks (or two tabs) try to decline or cancel at the same moment, Firestore runs
-      // the second transaction again with the new data: it then sees "declined" or "cancelled",
-      // stops at the check above (409), and never adds the kilos a second time.
-      const orderChanges = { status: status };
+      // 2d. WRITE
+      // STOCK COMES BACK ONLY ONCE, for two reasons:
+      //   1. We only get here if the order was still pending or accepted (checked above), and this
+      //      same transaction moves it to a FINAL status. If two clicks or two tabs try at the same
+      //      moment, Firestore runs the second one again with the new data: it sees "cancelled" and
+      //      stops with 409.
+      //   2. The order remembers stockReturned: true, and we never put kilos back when it is true.
+      const orderChanges = { status: status, changedBy: isFarmer ? "farmer" : "buyer", changedAt: FieldValue.serverTimestamp() };
+      if (reason) orderChanges.statusReason = reason;
       if (status === "accepted") {
         orderChanges.pickupDetails = pickupDetails;
         orderChanges.paymentDetails = paymentDetails;
       }
+      if (putBack) orderChanges.stockReturned = putKilosBack(transaction, listing, data.quantityKg);
+      if (farmerKeepsOut) orderChanges.stockReturned = false;
       transaction.update(orderRef, orderChanges);
-      if (listing && listing.exists) {
-        const stock = listing.data();
-        const changes = { quantityKg: Math.round((stock.quantityKg + data.quantityKg) * 100) / 100 };
-        // It was sold out only because of orders, so it can be sold again
-        if (stock.status === "sold" && stock.quantityKg === 0) changes.status = "available";
-        transaction.update(listingRef, changes);
-      }
-      const updated = { id: order.id, ...data, ...orderChanges, createdAt: data.createdAt ? data.createdAt.toDate().toISOString() : null };
-      return { status: 200, order: hideContacts(updated, isBuyer ? "buyer" : "farmer") };
+
+      const updated = { id: order.id, ...data, ...orderChanges, changedAt: new Date().toISOString(), createdAt: data.createdAt ? data.createdAt.toDate().toISOString() : null };
+      return { status: 200, order: hideContacts(updated, isBuyer ? "buyer" : "farmer"), from: from, isFarmer: isFarmer, raw: data };
     });
 
     // 3. Answer
     if (result.error) {
-      return res.status(result.status).json({ error: result.error }); // 403, 404 or 409
+      return res.status(result.status).json({ error: result.error }); // 400, 403, 404 or 409
     }
     // Both people's pages update, and the Marketplace too (declined or cancelled kilos go back)
     await tellPages([result.order.buyerId, result.order.farmerId], true);
-    res.status(200).json(result.order); // 200 OK
+
+    // The automatic notice in their chat, from the person who made the change
+    const order = result.order;
+    const name = orderName(result.raw);
+    const why = reason ? ` Reason: ${reason}` : "";
+    const otherId = result.isFarmer ? order.buyerId : order.farmerId;
+    let notice = "";
+    if (status === "accepted") notice = `Order accepted: ${name} (₱${order.total}). The pickup and payment details are on the Orders page.`;
+    if (status === "declined") notice = `Order declined: ${name}.${why}`;
+    if (status === "cancelled") notice = `Order cancelled by the ${result.isFarmer ? "farmer" : "buyer"}: ${name}.${why}`;
+    if (notice) await sendOrderNotice(req.user, otherId, notice);
+
+    res.status(200).json(order); // 200 OK
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: "We couldn't change the order. Please try again." }); // 500
+  }
+});
+
+// ---- PATCH /api/orders/:id/quantity: the buyer changes the kilos of a WAITING order (Dec 3) ----
+// React sends { quantityKg: 8 }. Only while the order is pending (the farmer hasn't answered yet).
+// The listing's stock changes by the DIFFERENCE, in one transaction:
+//   5 kg -> 8 kg: 3 more kilos are taken from the listing (if it still has them)
+//   5 kg -> 2 kg: 3 kilos go back to the listing
+router.patch("/:id/quantity", requireLogin, requireBuyer, async (req, res) => {
+  const quantityKg = req.body && req.body.quantityKg;
+  if (!Number.isInteger(quantityKg) || quantityKg <= 0) {
+    return res.status(400).json({ error: "Enter a whole number of kilos, more than 0." }); // 400
+  }
+  try {
+    const result = await adminDb.runTransaction(async (transaction) => {
+      const orderRef = adminDb.collection("orders").doc(req.params.id);
+      const order = await transaction.get(orderRef);
+      if (!order.exists) return { status: 404, error: "This order doesn't exist anymore." };
+      const data = order.data();
+      if (data.buyerId !== req.user.uid) return { status: 403, error: "This isn't your order." };
+      if (data.status !== "pending") {
+        return { status: 409, error: `This order is already ${data.status}, so its kilos can't change. Message the farmer instead.` };
+      }
+      const difference = quantityKg - data.quantityKg; // more (+) or fewer (-) kilos
+      if (difference === 0) return { status: 400, error: "That's the same number of kilos." };
+      const listing = await transaction.get(adminDb.collection("listings").doc(data.listingId));
+      if (difference > 0) {
+        // MORE kilos: the listing must still be for sale and have them
+        if (!listing.exists) return { status: 404, error: "The farmer deleted this listing, so you can't add kilos." };
+        const stock = listing.data();
+        if (stock.status !== "available" || stock.quantityKg < difference) {
+          const most = data.quantityKg + (stock.status === "available" ? stock.quantityKg : 0);
+          return { status: 409, error: `The farmer only has ${stock.status === "available" ? stock.quantityKg : 0} kg more. The most you can order is ${most} kg.` };
+        }
+        const left = Math.round((stock.quantityKg - difference) * 100) / 100;
+        transaction.update(listing.ref, left === 0 ? { quantityKg: 0, status: "sold" } : { quantityKg: left });
+      } else {
+        // FEWER kilos: give the difference back
+        putKilosBack(transaction, listing, -difference);
+      }
+      const changes = { quantityKg: quantityKg, total: Math.round(quantityKg * data.pricePerKg * 100) / 100 };
+      transaction.update(orderRef, changes);
+      return { status: 200, order: hideContacts({ id: order.id, ...data, ...changes, createdAt: data.createdAt ? data.createdAt.toDate().toISOString() : null }, "buyer"), before: data.quantityKg };
+    });
+    if (result.error) return res.status(result.status).json({ error: result.error });
+    await tellPages([result.order.buyerId, result.order.farmerId], true);
+    await sendOrderNotice(req.user, result.order.farmerId, `Order changed: ${result.before} kg → ${orderName(result.order)} (₱${result.order.total}).`);
+    res.status(200).json(result.order); // 200 OK
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "We couldn't change the kilos. Please try again." }); // 500
   }
 });
 
