@@ -19,7 +19,7 @@ import ErrorMessage from "../components/ErrorMessage";
 const STEPS = [
   { title: "Check the fair price", text: "See PSA's latest farmgate price per kilo for each crop in Iloilo." },
   { title: "Find a crop and order", text: "Search the Marketplace by crop, town and price, then send an order request." },
-  { title: "Agree with the farmer", text: "The farmer accepts, then you agree on pickup and payment by phone." },
+  { title: "Agree with the farmer", text: "The farmer accepts and shares the pickup and payment details." },
 ];
 
 const BOARD_SIZE = 6; // how many crops the price board shows
@@ -182,7 +182,7 @@ function Home({ user }) {
           <h2>Sell at a price you can explain</h2>
           <ul className="check-list">
             <li>Post a crop in a minute. We show PSA's price beside yours.</li>
-            <li>Buyers call or text you directly. No middleman.</li>
+            <li>Buyers get your number only after you accept their order.</li>
             <li>Accept or decline each order request.</li>
           </ul>
         </div>
@@ -191,7 +191,7 @@ function Home({ user }) {
           <h2>Buy fresh crops near you</h2>
           <ul className="check-list">
             <li>Filter by crop, town and price per kilo.</li>
-            <li>See each farmer's town and number before you order.</li>
+            <li>See each farmer's town and price before you order.</li>
             <li>Order from several farmers in one cart.</li>
           </ul>
         </div>

@@ -467,7 +467,7 @@ function ListingForm({ initialValues, onSave, onCancel, saveText, locked, restoc
           />
           {fieldError("contactNumber") || (
             <p id="contactNumber-help" className="help">
-              Logged-in buyers will see it, so they can call or text you.
+              Buyers see it only after you accept their order.
             </p>
           )}
         </div>

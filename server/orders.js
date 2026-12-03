@@ -26,6 +26,18 @@ function toJson(doc) {
   return { id: doc.id, ...data, crop: cleanCropName(data.crop), createdAt: data.createdAt ? data.createdAt.toDate().toISOString() : null };
 }
 
+// PRIVACY (Dec 2): contact details are shared only AFTER the farmer accepts the order.
+// Before that, the buyer doesn't get the farmer's phone number, and the farmer doesn't get the
+// buyer's email. "viewer" says who is looking: "buyer" or "farmer".
+const CONTACT_SHOWN = ["accepted", "completed"];
+function hideContacts(order, viewer) {
+  if (CONTACT_SHOWN.includes(order.status)) return order;
+  const copy = { ...order };
+  if (viewer === "buyer") delete copy.farmerContact;
+  if (viewer === "farmer") delete copy.buyerEmail;
+  return copy;
+}
+
 // Newest orders first
 function newestFirst(orders) {
   return orders.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""));
@@ -144,7 +156,8 @@ router.post("/", requireLogin, requireBuyer, async (req, res) => {
     }
     // Open pages update by themselves: the buyer's, each farmer's, and the Marketplace (the stock went down)
     await tellPages([req.user.uid, ...result.orders.map((o) => o.farmerId)], true);
-    res.status(201).json(result.orders); // 201 Created
+    // The buyer gets the new orders back without the farmers' numbers (still pending)
+    res.status(201).json(result.orders.map((o) => hideContacts(o, "buyer"))); // 201 Created
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: "We couldn't send your order. Please try again." }); // 500
@@ -186,7 +199,8 @@ async function sendOrderPage(req, res, field, errorText) {
   try {
     // 2. Use the database: this person's orders
     const snapshot = await adminDb.collection("orders").where(field, "==", req.user.uid).get();
-    const everything = newestFirst(snapshot.docs.map(toJson));
+    const viewer = field === "buyerId" ? "buyer" : "farmer";
+    const everything = newestFirst(snapshot.docs.map((doc) => hideContacts(toJson(doc), viewer)));
     // Split them: hidden ones (order[hiddenField] is true) and the ones on their list
     const hiddenOrders = everything.filter((o) => o[hiddenField] === true);
     const visibleOrders = everything.filter((o) => o[hiddenField] !== true);
@@ -294,12 +308,23 @@ router.patch("/:id/hidden", requireLogin, async (req, res) => {
 //   pending  -> declined   (the farmer says no)          -> the kilos go back to the listing
 //   pending  -> cancelled  (the buyer changes their mind) -> the kilos go back to the listing
 //   accepted -> completed  (the farmer: the buyer picked up and paid; the deal is done)
+// Accepting (Dec 2) also needs { pickupDetails, paymentDetails }: where and when to pick up the
+// crop, and how to pay. Both people see them on the order, together with each other's contact.
 // An accepted order can't be declined or cancelled anymore: both sides must honor the deal.
 router.patch("/:id", requireLogin, async (req, res) => {
   // 1. Check the data
   const status = req.body && req.body.status;
   if (!["accepted", "declined", "cancelled", "completed"].includes(status)) {
     return res.status(400).json({ error: 'Status must be "accepted", "declined", "cancelled" or "completed".' }); // 400
+  }
+  // Accepting needs the pickup and payment details (5 to 300 characters each)
+  const pickupDetails = String((req.body && req.body.pickupDetails) || "").trim();
+  const paymentDetails = String((req.body && req.body.paymentDetails) || "").trim();
+  if (status === "accepted" && (pickupDetails.length < 5 || pickupDetails.length > 300)) {
+    return res.status(400).json({ error: "Write where and when the buyer can pick up the crop (5 to 300 characters)." }); // 400
+  }
+  if (status === "accepted" && (paymentDetails.length < 5 || paymentDetails.length > 300)) {
+    return res.status(400).json({ error: "Write how the buyer should pay (5 to 300 characters)." }); // 400
   }
 
   try {
@@ -345,7 +370,17 @@ router.patch("/:id", requireLogin, async (req, res) => {
       if (putBack) listing = await transaction.get(listingRef);
 
       // 2d. WRITE: the new status, and the kilos go back to the listing
-      transaction.update(orderRef, { status: status });
+      // STOCK COMES BACK ONLY ONCE: we reach this line only if the order was still "pending"
+      // (checked above), and this transaction changes it away from "pending" in the same step.
+      // If two clicks (or two tabs) try to decline or cancel at the same moment, Firestore runs
+      // the second transaction again with the new data: it then sees "declined" or "cancelled",
+      // stops at the check above (409), and never adds the kilos a second time.
+      const orderChanges = { status: status };
+      if (status === "accepted") {
+        orderChanges.pickupDetails = pickupDetails;
+        orderChanges.paymentDetails = paymentDetails;
+      }
+      transaction.update(orderRef, orderChanges);
       if (listing && listing.exists) {
         const stock = listing.data();
         const changes = { quantityKg: Math.round((stock.quantityKg + data.quantityKg) * 100) / 100 };
@@ -353,8 +388,8 @@ router.patch("/:id", requireLogin, async (req, res) => {
         if (stock.status === "sold" && stock.quantityKg === 0) changes.status = "available";
         transaction.update(listingRef, changes);
       }
-      const updated = { id: order.id, ...data, status: status, createdAt: data.createdAt ? data.createdAt.toDate().toISOString() : null };
-      return { status: 200, order: updated };
+      const updated = { id: order.id, ...data, ...orderChanges, createdAt: data.createdAt ? data.createdAt.toDate().toISOString() : null };
+      return { status: 200, order: hideContacts(updated, isBuyer ? "buyer" : "farmer") };
     });
 
     // 3. Answer

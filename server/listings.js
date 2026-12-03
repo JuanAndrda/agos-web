@@ -150,7 +150,14 @@ router.get("/", requireLogin, async (req, res) => {
   try {
     // 2. Use the database: read the listings whose status is "available"
     const snapshot = await adminDb.collection("listings").where("status", "==", "available").get();
-    const all = snapshot.docs.map(toJson);
+    // PRIVACY (Dec 2): the farmer's phone number is NOT sent with Marketplace listings. A buyer
+    // gets it only on their order, after the farmer accepts it (see server/orders.js).
+    // The farmer still sees their own number on their own listings.
+    const all = snapshot.docs.map((doc) => {
+      const listing = toJson(doc);
+      if (listing.ownerId !== req.user.uid) delete listing.contactNumber;
+      return listing;
+    });
 
     // 3. Keep only the listings that match EVERY filter. The category comes from our crop catalog.
     const matching = all.filter((l) => {

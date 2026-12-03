@@ -74,7 +74,7 @@ function Cart({ cart, setCart, notify }) {
       <header className="page-header">
         <div>
           <h1>Your cart</h1>
-          <p>Send an order request. The farmer accepts it, then you agree on payment and pickup by phone.</p>
+          <p>Send an order request. When the farmer accepts, you get their number and the pickup and payment details.</p>
         </div>
       </header>
 
@@ -169,7 +169,7 @@ function Cart({ cart, setCart, notify }) {
             <button type="button" className="btn btn-primary btn-block" onClick={handleCheckout} disabled={sending || hasProblem}>
               {sending ? "Sending..." : "Send order request"}
             </button>
-            <p className="help">No payment in the app. You and each farmer agree on payment and pickup by phone.</p>
+            <p className="help">No payment in the app. Each farmer shares the pickup and payment details when they accept.</p>
             <button type="button" className="link-button cart-clear" onClick={() => setAskClear(true)} disabled={sending}>
               Clear cart
             </button>

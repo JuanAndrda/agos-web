@@ -58,7 +58,8 @@ export async function getReceivedOrders(options) {
 
 // UPDATE: PATCH /api/orders/abc123 with { status: "accepted" | "declined" | "cancelled" }
 // Success: 200 OK. Not your order: 403. Already accepted or cancelled: 409 Conflict.
-export async function setOrderStatus(id, status) {
+// "details" is only for Accept (Dec 2): { pickupDetails: "...", paymentDetails: "..." }
+export async function setOrderStatus(id, status, details = {}) {
   const token = await auth.currentUser.getIdToken();
   const response = await fetch("/api/orders/" + id, {
     method: "PATCH",
@@ -66,7 +67,7 @@ export async function setOrderStatus(id, status) {
       "Content-Type": "application/json",
       Authorization: "Bearer " + token,
     },
-    body: JSON.stringify({ status: status }),
+    body: JSON.stringify({ status: status, ...details }), // "..." adds the details' fields, if any
   });
   return readResponse(response);
 }

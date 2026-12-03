@@ -93,18 +93,20 @@ function ListingCard({ listing, photo, children, showFarmer = true }) {
 
         {listing.notes && <p className="listing-notes">"{listing.notes}"</p>}
 
-        {/* The seller row: who sells it and how to reach them */}
+        {/* The seller row: who sells it. Since Dec 2 the server sends the phone number only to the
+            farmer who owns the listing; a buyer gets it on their order after the farmer accepts. */}
         {showFarmer && (
           <div className="listing-seller">
             <span className="seller-name" title={listing.ownerName}>
               <strong>{listing.ownerName}</strong>
             </span>
-            {/* Older listings were posted before we added the number, so we check that there is one */}
-            {listing.contactNumber && (
-              // "tel:" opens the phone app on a phone, so the buyer can call or text in one tap
+            {listing.contactNumber ? (
+              // "tel:" opens the phone app on a phone, so it can call or text in one tap
               <a href={`tel:${listing.contactNumber}`} className="contact-link">
                 {formatPhone(listing.contactNumber)}
               </a>
+            ) : (
+              <span className="muted small">Contact shared after the farmer accepts</span>
             )}
           </div>
         )}

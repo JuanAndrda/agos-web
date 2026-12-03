@@ -11,6 +11,11 @@
 // - Orders are NEVER deleted (they are the record of a sale). Instead, a finished order
 //   (declined, cancelled or completed) can be HIDDEN from your own list, one at a time or all at
 //   once with "Clear finished orders". "Show hidden orders" lists them again, with "Unhide".
+// Later on Dec 2 (order flow):
+// - Contact details are private until the farmer ACCEPTS: the buyer gets the farmer's number,
+//   and the farmer gets the buyer's email, only on accepted (and completed) orders.
+// - To accept, the farmer writes the PICKUP details (where and when) and the PAYMENT details
+//   (how to pay). Both people see them on the order.
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -75,6 +80,19 @@ function OrderRow({ order, partyLabel, who, children }) {
         <span className={`order-status order-${order.status}`}>{STATUS_TEXT[order.status]}</span>
       </div>
       <div className="order-actions">{children}</div>
+      {/* After the farmer accepts: the pickup and payment details, for both people */}
+      {(order.status === "accepted" || order.status === "completed") && order.pickupDetails && (
+        <dl className="order-details">
+          <div>
+            <dt>Pickup</dt>
+            <dd>{order.pickupDetails}</dd>
+          </div>
+          <div>
+            <dt>Payment</dt>
+            <dd>{order.paymentDetails}</dd>
+          </div>
+        </dl>
+      )}
     </li>
   );
 }
@@ -106,6 +124,12 @@ function Orders({ user, notify }) {
   // where run is the function that does the action after the person confirms.
   const [confirm, setConfirm] = useState(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
+  // The "Accept order" box: the order being accepted (or null), and the two text boxes in it
+  const [acceptOrder, setAcceptOrder] = useState(null);
+  const [pickup, setPickup] = useState("");
+  const [payment, setPayment] = useState("");
+  const [acceptError, setAcceptError] = useState("");
+  const [acceptBusy, setAcceptBusy] = useState(false);
 
   useEffect(() => {
     document.title = "Orders · AgosUgnayan";
@@ -182,15 +206,18 @@ function Orders({ user, notify }) {
   }
 
   // Accept, Decline, Cancel or Complete one order: UPDATE with PATCH /api/orders/:id
-  async function changeStatus(order, status, successText) {
+  // Gives back true when it worked. "details" is only for Accept: the pickup and payment text.
+  async function changeStatus(order, status, successText, details) {
     setBusyId(order.id);
     try {
-      await setOrderStatus(order.id, status);
+      await setOrderStatus(order.id, status, details);
       notify(successText);
       setReloadCount((n) => n + 1); // load this page again, so the change and the counts show
+      return true;
     } catch (err) {
       console.error(err);
       notify(err.message, "error"); // like "This order is already accepted, so it can't be cancelled."
+      return false;
     } finally {
       setBusyId(null);
     }
@@ -244,17 +271,34 @@ function Orders({ user, notify }) {
   }
 
   // The 4 actions that change an order's status. Each one asks first, because none can be undone.
+  // ACCEPT has its own box, because the farmer also writes the pickup and payment details
   function askAccept(order) {
-    ask(
-      `Accept ${order.buyerName}'s order?`,
-      <p>
-        {order.quantityKg} kg {order.crop} for <strong>₱{formatPeso(order.total)}</strong>. After you accept, the order
-        can't be declined or cancelled anymore, so contact the buyer to agree on pickup and payment.
-      </p>,
-      "Accept order",
-      false,
-      () => changeStatus(order, "accepted", `You accepted ${order.buyerName}'s order. Contact them to arrange pickup.`)
+    setAcceptOrder(order);
+    setPickup("");
+    setPayment("");
+    setAcceptError("");
+  }
+
+  // The farmer pressed "Accept order" inside the box: check the two boxes, then send PATCH
+  async function confirmAccept() {
+    if (pickup.trim().length < 5) {
+      setAcceptError("Write where and when the buyer can pick up the crop.");
+      return;
+    }
+    if (payment.trim().length < 5) {
+      setAcceptError("Write how the buyer should pay.");
+      return;
+    }
+    setAcceptBusy(true);
+    const order = acceptOrder;
+    const worked = await changeStatus(
+      order,
+      "accepted",
+      `You accepted ${order.buyerName}'s order. They can now see your number and the pickup details.`,
+      { pickupDetails: pickup.trim(), paymentDetails: payment.trim() }
     );
+    setAcceptBusy(false);
+    if (worked) setAcceptOrder(null); // on an error the box stays open, with what was typed
   }
 
   function askDecline(order) {
@@ -374,8 +418,8 @@ function Orders({ user, notify }) {
             {isFarmer ? "Accept or decline it." : "You can still cancel it."}
           </li>
           <li>
-            <strong>Accepted</strong>: the farmer agreed. You both arrange pickup and payment by phone. It can't be
-            cancelled anymore.
+            <strong>Accepted</strong>: the farmer agreed and wrote the pickup and payment details. Now you both see
+            each other's contact. It can't be cancelled anymore.
           </li>
           <li>
             <strong>Completed</strong>: the buyer picked up and paid. The farmer marks this.
@@ -456,7 +500,12 @@ function Orders({ user, notify }) {
                     who={
                       <>
                         <strong>{order.buyerName}</strong>
-                        {order.buyerEmail && <a href={`mailto:${order.buyerEmail}`}>{order.buyerEmail}</a>}
+                        {/* The server sends the email only after you accept (privacy) */}
+                        {order.buyerEmail ? (
+                          <a href={`mailto:${order.buyerEmail}`}>{order.buyerEmail}</a>
+                        ) : (
+                          order.status === "pending" && <span className="muted">Email shows after you accept</span>
+                        )}
                       </>
                     }
                   >
@@ -488,7 +537,12 @@ function Orders({ user, notify }) {
                       <>
                         <strong>{order.farmerName}</strong>
                         <span className="muted">{order.town}</span>
-                        {order.farmerContact && <a href={`tel:${order.farmerContact}`}>{order.farmerContact}</a>}
+                        {/* The server sends the number only after the farmer accepts (privacy) */}
+                        {order.farmerContact ? (
+                          <a href={`tel:${order.farmerContact}`}>{order.farmerContact}</a>
+                        ) : (
+                          order.status === "pending" && <span className="muted">Number shows after the farmer accepts</span>
+                        )}
                       </>
                     }
                   >
@@ -507,6 +561,54 @@ function Orders({ user, notify }) {
           {totalAll > 0 && pagination}
         </div>
       )}
+
+      {/* The "Accept order" box: an "Are you sure?" box with the pickup and payment boxes inside */}
+      <ConfirmDialog
+        open={acceptOrder !== null}
+        title={acceptOrder ? `Accept ${acceptOrder.buyerName}'s order?` : ""}
+        message={
+          acceptOrder && (
+            <div className="accept-form">
+              <p>
+                {acceptOrder.quantityKg} kg {acceptOrder.crop} for <strong>₱{formatPeso(acceptOrder.total)}</strong>. After you
+                accept, the buyer sees your number and these details, and the order can't be declined anymore.
+              </p>
+              <div className="field">
+                <label htmlFor="pickup-details">Pickup: where and when</label>
+                <textarea
+                  id="pickup-details"
+                  rows="2"
+                  maxLength={300}
+                  value={pickup}
+                  onChange={(e) => setPickup(e.target.value)}
+                  placeholder="e.g. At my farm in Anilao, Saturday 7 to 10 AM"
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="payment-details">Payment: how to pay</label>
+                <textarea
+                  id="payment-details"
+                  rows="2"
+                  maxLength={300}
+                  value={payment}
+                  onChange={(e) => setPayment(e.target.value)}
+                  placeholder="e.g. Cash on pickup, or GCash 0917 123 4567"
+                />
+              </div>
+              {acceptError && (
+                <p className="form-error" role="alert">
+                  {acceptError}
+                </p>
+              )}
+            </div>
+          )
+        }
+        confirmText="Accept order"
+        cancelText="Go back"
+        busy={acceptBusy}
+        onConfirm={confirmAccept}
+        onCancel={() => setAcceptOrder(null)}
+      />
 
       {/* One "Are you sure?" box for every order action. It opens when "confirm" is set by ask(). */}
       <ConfirmDialog
