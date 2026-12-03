@@ -95,7 +95,7 @@ function Demand({ user }) {
       <div className="page-header">
         <div>
           <h1>Buyer demand</h1>
-          <p>Crops that buyers are asking for right now. Message the buyer, or send an offer from one of your listings.</p>
+          <p>Crops that buyers are asking for right now.</p>
         </div>
       </div>
 

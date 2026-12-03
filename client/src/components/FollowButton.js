@@ -3,11 +3,13 @@
 // It calls POST /api/farmers/<id>/follow or DELETE /api/farmers/<id>/follow (farmersService.js).
 // "following" is true when the buyer already follows this farmer; onChange tells the page the new value.
 // Unfollowing first asks "Are you sure?", because the farmer leaves the buyer's Following page.
+// "followingText" is the button's words while following: "✓ Following" by default, and
+// "Unfollow" on the Following page (Dec 3, Juan's wording), where unfollowing is the only action.
 import { useState } from "react";
 import { followFarmer, unfollowFarmer } from "../services/farmersService";
 import ConfirmDialog from "./ConfirmDialog";
 
-function FollowButton({ farmerId, farmerName, following, onChange, notify }) {
+function FollowButton({ farmerId, farmerName, following, onChange, notify, followingText = "✓ Following" }) {
   const [busy, setBusy] = useState(false);
   const [askUnfollow, setAskUnfollow] = useState(false);
 
@@ -51,7 +53,7 @@ function FollowButton({ farmerId, farmerName, following, onChange, notify }) {
       {following ? (
         // aria-pressed tells screen readers this is an on/off button that is "on"
         <button type="button" className="btn btn-secondary follow-btn is-following" aria-pressed="true" onClick={() => setAskUnfollow(true)} disabled={busy}>
-          ✓ Following
+          {followingText}
         </button>
       ) : (
         <button type="button" className="btn btn-primary follow-btn" aria-pressed="false" onClick={handleFollow} disabled={busy}>

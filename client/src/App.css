@@ -3316,7 +3316,7 @@ a.seller-name:hover strong {
 /* ---- Dashboards ---- */
 .stat-grid {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
   margin-bottom: 20px;
 }
@@ -3853,7 +3853,7 @@ a.chat-name:hover {
 /* ---- Smaller screens ---- */
 @media (max-width: 1000px) {
   .stat-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .follow-row {
     grid-template-columns: minmax(0, 1fr) auto;
@@ -4265,5 +4265,325 @@ a.chat-name:hover {
     right: 8px;
     width: auto;
     max-height: calc(100vh - 140px);
+  }
+}
+
+/* ---- Dec 3 (Juan's layout round): smaller, squarer listing cards, 5 in a row ---- */
+.listing-grid {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 14px;
+}
+.listing-photo {
+  aspect-ratio: 4 / 3;
+  /* height: auto, so the img's height="225" attribute doesn't win over the 4:3 shape */
+  height: auto;
+}
+.listing-photo-empty {
+  font-size: 1.8rem;
+}
+.listing-media .status {
+  top: 8px;
+  left: 8px;
+  font-size: 0.72rem;
+}
+.listing-body {
+  gap: 4px;
+  padding: 10px 12px 12px;
+}
+.listing-title h3 {
+  font-size: 0.95rem;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap; /* one line; a long title ends with "..." */
+}
+.listing-crop {
+  font-size: 0.8rem;
+}
+.listing-price {
+  margin: 2px 0 0;
+  font-size: 1.15rem;
+}
+.listing-meta {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--ink-2);
+}
+.listing-seller {
+  padding-top: 8px;
+  margin-top: auto;
+  font-size: 0.8rem;
+}
+.listing-seller .seller-name {
+  font-weight: 600;
+}
+/* Smaller screens: 4, 3, then 2 cards in a row (2 still fit on a phone, like a shop app) */
+@media (max-width: 1180px) {
+  .listing-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (max-width: 900px) {
+  .listing-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 640px) {
+  .listing-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+}
+
+/* ---- Search box: the whole width, with the magnifying glass on the left ---- */
+.search-row {
+  max-width: none;
+}
+.search-field {
+  position: relative;
+  flex: 1;
+  display: block;
+}
+.search-field input {
+  width: 100%;
+  padding-left: 42px; /* room for the magnifying glass */
+}
+.search-icon {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none; /* a click on the glass still goes to the box */
+}
+
+/* Market prices under the dashboard (added Dec 3) */
+.dash-prices {
+  margin-top: 24px;
+}
+
+/* The note box on Requests keeps one size (no drag handle) */
+#req-notes {
+  resize: none;
+}
+
+/* Orders (Dec 3 fix): every row now uses the SAME fixed width for the buttons column.
+   Before, the last column was "auto", so a row with wide buttons ("Mark as completed") had a
+   wider column than a row with small ones, and the Buyer/Total/Status columns moved left or right
+   from row to row. With a fixed width the columns line up like a real table, and the buttons wrap
+   onto a second line inside their column when they don't fit. */
+@media (min-width: 921px) {
+  .order-head,
+  .order-row {
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.3fr) 100px 170px 250px;
+  }
+}
+
+/* ---- Following page, two sections (Dec 3, Juan's layout) ---- */
+.follow-section-head {
+  margin-top: 8px;
+}
+.follow-section-head + .listing-grid,
+.follow-section-head + .farmer-follow-grid {
+  margin-bottom: 32px;
+}
+.count-pill {
+  display: inline-block;
+  min-width: 26px;
+  padding: 1px 9px;
+  margin-left: 6px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-family: var(--body, inherit);
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+  text-align: center;
+  vertical-align: middle;
+}
+.follow-empty {
+  margin: 0 0 32px;
+}
+/* Farmers: vertical cards, 3 in a row */
+.farmer-follow-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.farmer-follow-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 4px;
+  padding: 22px 18px 18px;
+}
+.farmer-follow-card .avatar {
+  margin-bottom: 6px;
+}
+.farmer-follow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 14px;
+  width: 100%;
+}
+.farmer-follow-actions .btn {
+  flex: 1;
+  min-width: 0;
+}
+/* A followed listing the farmer deleted */
+.listing-gone {
+  border-style: dashed;
+}
+.listing-gone h3 {
+  margin: 0 0 4px;
+  font-size: 0.95rem;
+}
+@media (max-width: 900px) {
+  .farmer-follow-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 520px) {
+  .farmer-follow-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ---- Listing page (Dec 3, Juan's layout) ---- */
+/* The photo fills the whole left side, from the top down to the bottom of the seller box:
+   both columns stretch to the same height, and the picture grows to fill its column. */
+@media (min-width: 821px) {
+  .listing-detail {
+    align-items: stretch;
+  }
+  .listing-detail-media {
+    display: flex;
+    flex-direction: column;
+  }
+  .listing-detail-media img,
+  .listing-detail-media .listing-photo-empty {
+    flex: 1;
+    min-height: 320px;
+    height: 100%;
+    aspect-ratio: auto;
+  }
+}
+.listing-detail-media .listing-photo-empty {
+  place-items: center;
+  font-size: 4rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+.detail-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+.detail-actions .add-to-cart {
+  width: 100%;
+}
+
+/* ---- Cart: checkmark + photo on each item (Dec 3, Juan's layout) ---- */
+.cart-item {
+  grid-template-columns: 22px 64px minmax(0, 1fr) 110px 120px auto;
+}
+.cart-check,
+.cart-select-all input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--brand);
+  cursor: pointer;
+}
+.cart-check:disabled {
+  cursor: not-allowed;
+}
+.cart-photo {
+  display: block;
+  text-decoration: none;
+  line-height: 0;
+  border-radius: var(--radius);
+}
+.cart-photo .crop-thumb {
+  border-radius: var(--radius);
+}
+.cart-item-name {
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: 1.02rem;
+  color: var(--ink);
+  text-decoration: none;
+}
+.cart-item-name:hover {
+  color: var(--brand);
+  text-decoration: underline;
+}
+.cart-select-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 10px 20px;
+  font-weight: 600;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+@media (max-width: 600px) {
+  /* Phone: checkmark, photo and name on top; kilos, subtotal and Remove under the name */
+  .cart-item {
+    grid-template-columns: 22px 56px minmax(0, 1fr) auto;
+  }
+  .cart-item-info {
+    grid-column: 3 / -1;
+  }
+  .cart-item-kilos {
+    grid-column: 3;
+  }
+  .cart-item-total {
+    grid-column: 4;
+  }
+  .cart-remove {
+    grid-column: 3 / -1;
+    justify-self: start;
+  }
+  .cart-select-all {
+    margin-left: 16px;
+  }
+}
+
+/* Footer: the Explore links in two short columns (Dec 3), like the top bar's pages and icons */
+.footer-link-list {
+  display: grid;
+  grid-template-columns: repeat(2, max-content);
+  gap: 4px 28px;
+}
+@media (max-width: 600px) {
+  /* Orders on a phone: the crop line gets the whole width, the status goes under it, then the
+     buyer/farmer and the total side by side, then the buttons. Nothing is squeezed. */
+  .order-item {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+  .order-state {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-self: start;
+    align-self: center;
+  }
+  .order-party {
+    grid-column: 1;
+    grid-row: 3;
+  }
+  .order-total {
+    grid-column: 2;
+    grid-row: 3;
   }
 }

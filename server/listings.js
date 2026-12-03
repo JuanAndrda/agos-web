@@ -8,36 +8,60 @@
 import express from "express";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "./firebaseAdmin.js";
-import { requireLogin, requireFarmer } from "./auth.js";
+import { requireLogin, requireFarmer, requireBuyer } from "./auth.js";
 import { findCrop, cleanCropName } from "./crops.js";
 import { readPageQuery, paginate } from "./paginate.js";
 import { tellPages } from "./live.js";
 import { notify, peso, itemName } from "./notifications.js";
+import { checkPhoto, checkThumb, photoUrl } from "./photos.js";
 
-// NOTIFICATIONS for the buyers who follow this farmer: a new crop, or a sold-out crop back in
-// stock. "kind" is "new" or "restock"; the key = the listing + kind, so it can't repeat.
+// NOTIFICATIONS for the buyers who follow this farmer or this one listing:
+//   "new"     a new crop      -> the farmer's followers
+//   "restock" back in stock   -> the farmer's followers AND the listing's followers
+//   "price"   a new price     -> the listing's followers
+// The key = the listing + kind. A buyer who follows BOTH the farmer and the listing gets the
+// same key twice, which is the same document: still one notification.
 // A failure here never breaks the listing change (it is already saved), so we only log it.
-async function tellFollowers(farmerId, listingId, listing, kind) {
-  let follows;
+async function tellFollowers(farmerId, listingId, listing, kind, oldPrice) {
+  let buyerIds = [];
   try {
-    follows = await adminDb.collection("follows").where("farmerId", "==", farmerId).get();
+    if (kind !== "price") {
+      const follows = await adminDb.collection("follows").where("farmerId", "==", farmerId).get();
+      buyerIds.push(...follows.docs.map((doc) => doc.data().buyerId));
+    }
+    if (kind !== "new") {
+      const saved = await adminDb.collection("listingFollows").where("listingId", "==", listingId).get();
+      buyerIds.push(...saved.docs.map((doc) => doc.data().buyerId));
+    }
   } catch (error) {
     console.error("Couldn't find the followers to notify:", error);
     return;
   }
   const name = itemName(listing.title, listing.crop);
+  const texts = {
+    new: ["New crop from a farmer you follow", `${listing.ownerName || "A farmer you follow"} posted ${name}: ${listing.quantityKg} kg at ${peso(listing.pricePerKg)}/kg in ${listing.town}.`],
+    restock: ["Back in stock", `${listing.ownerName || "The farmer"} restocked ${name}: ${listing.quantityKg} kg at ${peso(listing.pricePerKg)}/kg in ${listing.town}.`],
+    price: ["New price", `${name} from ${listing.ownerName || "the farmer"} is now ${peso(listing.pricePerKg)}/kg (was ${peso(oldPrice)}).`],
+  };
   await notify(
-    follows.docs.map((doc) => ({
-      userId: doc.data().buyerId,
+    [...new Set(buyerIds)].map((buyerId) => ({
+      userId: buyerId,
       key: `listing_${listingId}_${kind}`,
       type: "listing",
-      title: kind === "new" ? "New crop from a farmer you follow" : "Back in stock",
-      text: `${listing.ownerName || "A farmer you follow"} ${kind === "new" ? "posted" : "restocked"} ${name}: ${listing.quantityKg} kg at ${peso(listing.pricePerKg)}/kg in ${listing.town}.`,
+      title: texts[kind][0],
+      text: texts[kind][1],
       link: `/listings/${listingId}`,
     }))
   );
 }
-import { checkPhoto, checkThumb, photoUrl } from "./photos.js";
+
+// FOLLOWING ONE LISTING (Dec 3): a buyer can follow a single listing (like saving it), to hear
+// when its price changes or it is back in stock. Saved in its own collection "listingFollows",
+// one document per buyer + listing: ID "<buyer id>_<listing id>", so following twice is
+// still one document (the same idea as "follows" for farmers in farmers.js).
+function listingFollowId(buyerId, listingId) {
+  return buyerId + "_" + listingId;
+}
 
 const router = express.Router();
 
@@ -279,6 +303,65 @@ router.get("/preview", async (req, res) => {
   }
 });
 
+// ---- GET /api/listings/followed: the listings I follow (buyers), newest follow first ----
+// Written ABOVE "/:id", so the word "followed" is not read as a listing ID.
+// A listing the farmer deleted comes back as { id, deleted: true }, so the page can say so.
+router.get("/followed", requireLogin, requireBuyer, async (req, res) => {
+  try {
+    const saved = await adminDb.collection("listingFollows").where("buyerId", "==", req.user.uid).get();
+    const follows = saved.docs
+      .map((doc) => doc.data())
+      .sort((a, b) => (b.createdAt ? b.createdAt.toMillis() : 0) - (a.createdAt ? a.createdAt.toMillis() : 0));
+    if (follows.length === 0) return res.status(200).json([]);
+    // getAll reads all the listings in ONE trip to the database
+    const docs = await adminDb.getAll(...follows.map((f) => adminDb.collection("listings").doc(f.listingId)));
+    const listings = docs.map((doc, i) => {
+      if (!doc.exists) return { id: follows[i].listingId, deleted: true, crop: follows[i].crop || "", title: follows[i].title || "" };
+      const listing = toJson(doc);
+      delete listing.contactNumber; // the same privacy rule as the Marketplace
+      return listing;
+    });
+    res.status(200).json(listings); // 200 OK
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "We couldn't load the listings you follow. Please try again." }); // 500
+  }
+});
+
+// ---- POST /api/listings/:id/follow: follow one listing (buyers only) ----
+router.post("/:id/follow", requireLogin, requireBuyer, async (req, res) => {
+  try {
+    const doc = await adminDb.collection("listings").doc(req.params.id).get();
+    if (!doc.exists) return res.status(404).json({ error: "This listing doesn't exist anymore." }); // 404
+    const data = doc.data();
+    await adminDb.collection("listingFollows").doc(listingFollowId(req.user.uid, doc.id)).set({
+      buyerId: req.user.uid,
+      listingId: doc.id,
+      farmerId: data.ownerId,
+      crop: cleanCropName(data.crop), // kept, so a deleted listing can still be named
+      title: data.title || "",
+      createdAt: FieldValue.serverTimestamp(),
+    });
+    await tellPages([req.user.uid], false); // my other tabs update (Following page, Dashboard)
+    res.status(201).json({ following: true }); // 201 Created
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "We couldn't follow this listing. Please try again." }); // 500
+  }
+});
+
+// ---- DELETE /api/listings/:id/follow: unfollow one listing (buyers only) ----
+router.delete("/:id/follow", requireLogin, requireBuyer, async (req, res) => {
+  try {
+    await adminDb.collection("listingFollows").doc(listingFollowId(req.user.uid, req.params.id)).delete();
+    await tellPages([req.user.uid], false);
+    res.status(200).json({ following: false }); // 200 OK
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "We couldn't unfollow this listing. Please try again." }); // 500
+  }
+});
+
 // ---- GET /api/listings/:id: ONE listing, for its details page (added Dec 3) ----
 // Example: GET /api/listings/abc123
 // It also sends up to 4 OTHER available listings of the same farmer ("More from this farmer").
@@ -303,7 +386,14 @@ router.get("/:id", requireLogin, async (req, res) => {
       .slice(0, 4);
     for (const l of more) delete l.contactNumber;
 
-    res.status(200).json({ listing: listing, moreFromFarmer: more }); // 200 OK
+    // Dec 3: does this buyer follow this listing? (for the Follow listing button)
+    let followingListing = false;
+    if (req.user.role === "buyer") {
+      const saved = await adminDb.collection("listingFollows").doc(listingFollowId(req.user.uid, doc.id)).get();
+      followingListing = saved.exists;
+    }
+
+    res.status(200).json({ listing: listing, moreFromFarmer: more, followingListing: followingListing }); // 200 OK
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: "We couldn't load this listing. Please try again." }); // 500
@@ -472,7 +562,10 @@ router.patch("/:id", requireLogin, async (req, res) => {
       updated.photoUrl = photoUrl(req.params.id, version);
       updated.thumbUrl = photoUrl(req.params.id, version, true);
       // Restocked = it was sold and is for sale again: the farmer's followers hear about it
-      return { status: 200, listing: updated, restocked: wasSold && changes.status === "available" };
+      // A new price: the buyers who follow this listing hear about it
+      const oldPrice = current.data().pricePerKg;
+      const priceChanged = "pricePerKg" in changes && changes.pricePerKg !== oldPrice;
+      return { status: 200, listing: updated, restocked: wasSold && changes.status === "available", priceChanged: priceChanged, oldPrice: oldPrice };
     });
 
     // 5. Answer
@@ -481,6 +574,7 @@ router.patch("/:id", requireLogin, async (req, res) => {
     }
     await tellPages([req.user.uid], true); // open pages update by themselves (see live.js)
     if (result.restocked) await tellFollowers(req.user.uid, req.params.id, result.listing, "restock");
+    if (result.priceChanged) await tellFollowers(req.user.uid, req.params.id, result.listing, "price", result.oldPrice);
     res.status(200).json(result.listing); // 200 OK, with the updated listing
   } catch (error) {
     console.error(error);

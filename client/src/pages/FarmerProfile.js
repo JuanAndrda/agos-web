@@ -12,7 +12,6 @@ import { listenForChanges } from "../services/liveService";
 import Loading from "../components/Loading";
 import ErrorMessage from "../components/ErrorMessage";
 import ListingCard from "../components/ListingCard";
-import AddToCart from "../components/AddToCart";
 import FollowButton from "../components/FollowButton";
 
 function FarmerProfile({ user, cart, setCart, notify }) {
@@ -137,9 +136,7 @@ function FarmerProfile({ user, cart, setCart, notify }) {
       ) : (
         <div className="listing-grid">
           {farmer.listings.map((listing) => (
-            <ListingCard key={listing.id} listing={listing} photo={photos[listing.crop]} showFarmer={false}>
-              {user.role === "buyer" && <AddToCart listing={listing} cart={cart} setCart={setCart} />}
-            </ListingCard>
+            <ListingCard key={listing.id} listing={listing} photo={photos[listing.crop]} showFarmer={false} />
           ))}
         </div>
       )}

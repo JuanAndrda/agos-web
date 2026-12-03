@@ -33,7 +33,7 @@ function Icon({ children, size = 22 }) {
 }
 
 // The page links. "roles" = who sees it. "end" on "/" = only highlighted on "/" itself.
-const PAGES = [
+export const PAGES = [
   { to: "/", label: "Dashboard", short: "Home", end: true, roles: ["farmer", "buyer"], icon: <path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" /> },
   { to: "/marketplace", label: "Marketplace", short: "Market", roles: ["farmer", "buyer"], icon: <path d="M4 9l1.5-5h13L20 9M4 9h16M4 9v11h16V9M9 20v-6h6v6" /> },
   { to: "/prices", label: "Market Prices", short: "Prices", roles: ["farmer", "buyer"], icon: <path d="M4 19V5M4 19h16M8 15l4-4 3 3 5-6" /> },

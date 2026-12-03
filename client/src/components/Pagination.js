@@ -4,7 +4,7 @@
 // two functions: onPageChange(5) when a page button is pressed, onLimitChange(24) for "Per page".
 // Used by the Marketplace and Orders pages.
 
-const PAGE_SIZES = [6, 12, 24]; // the same choices the server allows (server/paginate.js)
+const PAGE_SIZES = [6, 12, 24]; // the usual choices; a page can give its own with "sizes" (the server allows them, server/paginate.js)
 
 // Which page buttons to show. With 10 pages and page 5 open: [1, "…", 4, 5, 6, "…", 10].
 // Always the first page, the last page, and the pages next to the open one.
@@ -21,7 +21,7 @@ function pageButtons(page, totalPages) {
   return buttons;
 }
 
-function Pagination({ id, page, totalPages, total, limit, itemName, onPageChange, onLimitChange }) {
+function Pagination({ id, page, totalPages, total, limit, itemName, onPageChange, onLimitChange, sizes = PAGE_SIZES }) {
   // "Showing 13–24 of 58 listings": the numbers of the first and last item on this page
   const first = total === 0 ? 0 : (page - 1) * limit + 1;
   const last = Math.min(page * limit, total);
@@ -73,7 +73,7 @@ function Pagination({ id, page, totalPages, total, limit, itemName, onPageChange
       <div className="pagination-size">
         <label htmlFor={id + "-per-page"}>Per page</label>
         <select id={id + "-per-page"} value={limit} onChange={(e) => onLimitChange(Number(e.target.value))}>
-          {PAGE_SIZES.map((size) => (
+          {sizes.map((size) => (
             <option key={size} value={size}>
               {size}
             </option>

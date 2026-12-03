@@ -113,3 +113,35 @@ export async function getListing(id) {
   });
   return readResponse(response);
 }
+
+// ---- FOLLOWING ONE LISTING (buyers, added Dec 3) ----
+// READ: GET /api/listings/followed -> the listings I follow, newest follow first.
+// A listing the farmer deleted comes back as { id, deleted: true, crop, title }.
+export async function getFollowedListings() {
+  const token = await auth.currentUser.getIdToken();
+  const response = await fetch("/api/listings/followed", {
+    method: "GET",
+    headers: { Authorization: "Bearer " + token },
+  });
+  return readResponse(response);
+}
+
+// CREATE: POST /api/listings/abc123/follow -> follow this listing. Success: 201 Created.
+export async function followListing(id) {
+  const token = await auth.currentUser.getIdToken();
+  const response = await fetch("/api/listings/" + id + "/follow", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + token },
+  });
+  return readResponse(response);
+}
+
+// DELETE: DELETE /api/listings/abc123/follow -> stop following it. Success: 200 OK.
+export async function unfollowListing(id) {
+  const token = await auth.currentUser.getIdToken();
+  const response = await fetch("/api/listings/" + id + "/follow", {
+    method: "DELETE",
+    headers: { Authorization: "Bearer " + token },
+  });
+  return readResponse(response);
+}

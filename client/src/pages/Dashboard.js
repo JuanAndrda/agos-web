@@ -5,16 +5,20 @@
 //           sales, followers, and what buyers are asking for (crop demand)
 //   buyer:  their orders and spending, new crops from the farmers they follow, and their requests
 // All numbers come from REAL data: ONE request, GET /api/dashboard (server/dashboard.js), which
-// counts everything on the server. Real-time: the page reloads when an order, listing, request
+// counts everything on the server.
+// Dec 3 (Juan's layout): 4 number cards on top (no small notes under them), and a "Market
+// prices" section at the bottom with this month's PSA price for the popular crops (GET /api/crops,
+// the same data as the Market Prices page, but only a few crops). Real-time: the page reloads when an order, listing, request
 // or message changes (live signals, see liveService.js).
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { getDashboard } from "../services/dashboardService";
 import { listenForChanges } from "../services/liveService";
-import { formatPeso, hasOwnTitle } from "../constants";
+import { formatPeso, hasOwnTitle, cropLink } from "../constants";
 import Loading from "../components/Loading";
 import CropThumb from "../components/CropThumb";
 import { getCropPhotos } from "../services/wikipediaService";
+import { getCrops } from "../services/cropsService";
 import ErrorMessage from "../components/ErrorMessage";
 
 const STATUS_TEXT = {
@@ -39,13 +43,12 @@ function shortDay(text) {
 }
 
 // One number box. "to" makes the whole box a link to the page with the details.
-// "alert" colors it gold when something needs attention (like orders waiting for an answer).
-function Stat({ label, value, note, to, alert }) {
+// "alert" colors it gold when something needs attention (like buyer requests for your crops).
+function Stat({ label, value, to, alert }) {
   const inside = (
     <>
       <span className="stat-label">{label}</span>
       <span className="stat-value">{value}</span>
-      {note && <span className="stat-note">{note}</span>}
     </>
   );
   const className = alert ? "stat stat-alert" : "stat";
@@ -116,23 +119,28 @@ function RequestLine({ request, showBuyer }) {
   );
 }
 
-function FarmerDashboard({ data, photos }) {
+// The "Latest PSA crops" card: how many crops have a price for PSA's newest month.
+// "psa" is { count, month } from the Dashboard below (null while loading).
+function PsaStat({ psa }) {
+  return <Stat label={psa && psa.month ? `Latest PSA crops (${psa.month})` : "Latest PSA crops"} value={psa ? psa.count : "…"} to="/prices" />;
+}
+
+function FarmerDashboard({ data, photos, psa }) {
   const s = data.stats;
   return (
     <>
+      {/* 4 cards: requests for MY crops, my listings for sale, ALL buyer requests, PSA prices */}
       <div className="stat-grid">
-        <Stat label="Active listings" value={s.activeListings} note={`${s.soldOutListings} sold out`} to="/my-listings" />
-        <Stat label="Stock for sale" value={`${s.stockKg.toLocaleString("en-PH")} kg`} to="/my-listings" />
-        <Stat label="Total orders" value={s.totalOrders} note={`${s.completedOrders} completed`} to="/orders" />
-        <Stat label="Waiting for you" value={s.pendingOrders} note="orders to accept or decline" to="/orders" alert={s.pendingOrders > 0} />
-        <Stat label="Sales" value={`₱${formatPeso(s.sales)}`} note="accepted + completed" />
-        <Stat label="Buyer requests" value={s.openRequestsForMyCrops} note="for crops you sell" to="/demand" alert={s.openRequestsForMyCrops > 0} />
+        <Stat label="Buyer requests" value={s.openRequestsForMyCrops} to="/demand" alert={s.openRequestsForMyCrops > 0} />
+        <Stat label="Active listings" value={s.activeListings} to="/my-listings" />
+        <Stat label="Buyer demand" value={s.openRequestsAll} to="/demand" />
+        <PsaStat psa={psa} />
       </div>
 
       <div className="dash-grid">
         <Panel title="Orders waiting for your answer" link="/orders">
           {data.pendingOrders.length === 0 ? (
-            <p className="empty empty-inline">No orders are waiting. New ones show here right away.</p>
+            <p className="empty empty-inline">No orders are waiting.</p>
           ) : (
             <ul className="dash-list">
               {data.pendingOrders.map((o) => (
@@ -197,17 +205,16 @@ function FarmerDashboard({ data, photos }) {
   );
 }
 
-function BuyerDashboard({ data, photos }) {
+function BuyerDashboard({ data, photos, psa }) {
   const s = data.stats;
   return (
     <>
+      {/* 4 cards: what is for sale, my orders, who/what I follow (farmers + listings), PSA prices */}
       <div className="stat-grid">
-        <Stat label="My orders" value={s.totalOrders} note={`${s.completedOrders} completed`} to="/orders" />
-        <Stat label="Waiting for farmers" value={s.pendingOrders} note="not answered yet" to="/orders" />
-        <Stat label="Accepted" value={s.acceptedOrders} note="ready to pick up" to="/orders" alert={s.acceptedOrders > 0} />
-        <Stat label="Spent" value={`₱${formatPeso(s.spent)}`} note={`${s.kgBought.toLocaleString("en-PH")} kg, accepted + completed`} />
-        <Stat label="Following" value={s.following} note="farmers" to="/following" />
-        <Stat label="My open requests" value={s.openRequests} to="/requests" />
+        <Stat label="Crops for sale" value={s.cropsForSale} to="/marketplace" />
+        <Stat label="My orders" value={s.totalOrders} to="/orders" alert={s.acceptedOrders > 0} />
+        <Stat label="Following" value={s.following + (s.followingListings || 0)} to="/following" />
+        <PsaStat psa={psa} />
       </div>
 
       <div className="dash-grid">
@@ -326,6 +333,26 @@ function Dashboard({ user }) {
     if (cropNames) getCropPhotos(cropNames.split(","), 250).then(setPhotos);
   }, [cropNames]);
 
+  // MARKET PRICES (Dec 3): GET /api/crops once. "psa" = the newest PSA month and how many crops
+  // have a price for it; "board" = 6 popular crops with their price, for the section at the bottom.
+  const [psa, setPsa] = useState(null);
+  const [board, setBoard] = useState([]);
+  const [boardPhotos, setBoardPhotos] = useState({});
+  useEffect(() => {
+    getCrops()
+      .then((data) => {
+        const priced = data.crops.filter((c) => c.latest);
+        // The newest month key, like "2026-09" ("" if PSA has no prices right now)
+        const newest = priced.reduce((max, c) => (c.latest.monthKey > max ? c.latest.monthKey : max), "");
+        const inNewest = priced.filter((c) => c.latest.monthKey === newest);
+        setPsa({ count: inNewest.length, month: inNewest.length > 0 ? inNewest[0].latest.month : "" });
+        const popular = priced.filter((c) => c.popular).slice(0, 6);
+        setBoard(popular);
+        if (popular.length > 0) getCropPhotos(popular.map((c) => c.name)).then(setBoardPhotos);
+      })
+      .catch(() => setPsa({ count: 0, month: "" })); // the rest of the dashboard still works
+  }, []);
+
   const firstName = (user.name || "").split(" ")[0];
 
   return (
@@ -337,7 +364,7 @@ function Dashboard({ user }) {
             {greeting()}
             {firstName ? `, ${firstName}` : ""}!
           </h1>
-          <p>{isFarmer ? "Your listings, orders and what buyers are looking for, at a glance." : "Your orders, the farmers you follow and your crop requests, at a glance."}</p>
+          <p>{isFarmer ? "Your listings, orders and what buyers are looking for." : "Your orders, the farmers you follow and your crop requests."}</p>
         </div>
         <div className="page-header-actions">
           {data && data.stats.unreadMessages > 0 && (
@@ -359,7 +386,35 @@ function Dashboard({ user }) {
 
       {error && <ErrorMessage message={error} onRetry={() => setReloadCount((n) => n + 1)} />}
       {!data && !error && <Loading text="Loading your dashboard..." />}
-      {data && (isFarmer ? <FarmerDashboard data={data} photos={photos} /> : <BuyerDashboard data={data} photos={photos} />)}
+      {data && (isFarmer ? <FarmerDashboard data={data} photos={photos} psa={psa} /> : <BuyerDashboard data={data} photos={photos} psa={psa} />)}
+
+      {/* Market prices: 6 popular crops, then a link to all of them on the Market Prices page */}
+      {data && board.length > 0 && (
+        <section className="dash-prices" aria-labelledby="dash-prices-title">
+          <div className="section-head">
+            <div>
+              <p className="eyebrow">PSA OpenSTAT · {board[0].latest.month}</p>
+              <h2 id="dash-prices-title">Market prices</h2>
+            </div>
+            <Link to="/prices">See all prices →</Link>
+          </div>
+          <ul className="price-tiles">
+            {board.map((c) => (
+              <li key={c.name}>
+                <Link to={cropLink(c.name)} className="price-tile">
+                  <span className="price-tile-photo">
+                    {boardPhotos[c.name] ? <img src={boardPhotos[c.name]} alt="" loading="lazy" decoding="async" /> : <span aria-hidden="true">{c.name[0]}</span>}
+                  </span>
+                  <span className="price-tile-name">{c.name}</span>
+                  <span className="price-tile-price">
+                    ₱{formatPeso(c.latest.pricePerKg)} <small>/kg</small>
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </section>
   );
 }

@@ -197,7 +197,7 @@ function MyListings({ user, notify }) {
       <header className="page-header">
         <div>
           <h1>My Listings</h1>
-          <p>The crops you are selling. Only you can change them.</p>
+          <p>The crops you are selling.</p>
         </div>
         {formMode === null && (
           <button type="button" className="btn btn-primary" onClick={() => openForm("add")}>

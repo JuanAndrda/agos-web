@@ -8,7 +8,7 @@
 // The server answers with that page AND the numbers React needs to draw the page buttons:
 //   { page: 2, limit: 12, total: 58, totalPages: 5, ... }
 
-export const PAGE_SIZES = [6, 12, 24]; // the "Show 6 / 12 / 24 per page" choices
+export const PAGE_SIZES = [6, 10, 12, 20, 24, 40]; // the "per page" choices (Dec 3: 10 / 20 / 40 for the Marketplace, 5 cards per row)
 
 // Reads ?page= and ?limit= from the request and checks them.
 // Gives back { page, limit } or { error } (the route then answers 400 Bad Request).

@@ -3,7 +3,7 @@
 // (GET /api/listings?page=2&limit=12&search=mango&town=Oton...) and gets back only that page,
 // plus the total, so it can draw the page buttons (Pagination.js). When a filter changes, we go
 // back to page 1 and ask the server again.
-// Since Nov 17 buyers get an "Add to cart" box on each card (AddToCart.js). Farmers only sell,
+// Since Dec 3 the cards have no "Add to cart": a buyer opens the listing to add it. Farmers only sell,
 // so they get no box, and their own listings say "This is your listing".
 // Since Nov 20 there are many crops (71 since Nov 21), so there is also a Category filter (Fruits, Beans, ...).
 // The category of each crop comes from our crop catalog: GET /api/crops.
@@ -20,7 +20,6 @@ import SearchBar from "../components/SearchBar";
 import ListingCard from "../components/ListingCard";
 import Loading from "../components/Loading";
 import ErrorMessage from "../components/ErrorMessage";
-import AddToCart from "../components/AddToCart";
 import Pagination from "../components/Pagination";
 import SearchSelect from "../components/SearchSelect";
 import { listenForChanges } from "../services/liveService";
@@ -35,7 +34,7 @@ function Marketplace({ user, cart, setCart }) {
 
   // The page, and the numbers the server sends back with it
   const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(12); // listings per page: 6, 12 or 24
+  const [limit, setLimit] = useState(20); // listings per page: 10, 20 or 40 (5 cards per row)
   const [total, setTotal] = useState(0); // listings that match the filters, on all pages
   const [totalPages, setTotalPages] = useState(1);
   const [totalAvailable, setTotalAvailable] = useState(0); // all listings for sale, no filters
@@ -191,7 +190,7 @@ function Marketplace({ user, cart, setCart }) {
       <header className="page-header">
         <div>
           <h1>Marketplace</h1>
-          <p>Crops that Iloilo farmers are selling now. Prices are set by each farmer.</p>
+          <p>Crops that farmers are selling now.</p>
         </div>
       </header>
 
@@ -202,7 +201,6 @@ function Marketplace({ user, cart, setCart }) {
           label="Search a crop"
           value={search}
           onChange={(value) => changeFilter(setSearch, value)}
-          placeholder="Start typing, e.g. pe for pechay"
         />
         {/* Crop names that match what is typed: "p" shows many, "pec" shows Pechay. One tap picks one. */}
         {suggestions.length > 0 && (
@@ -294,14 +292,18 @@ function Marketplace({ user, cart, setCart }) {
 
         {loadedOnce && !error && totalAvailable > 0 && (
           <>
-            <p className="result-note" aria-live="polite">
-              {total} of {totalAvailable} listing{totalAvailable === 1 ? "" : "s"} match.{" "}
-              {filtersOn && (
+            {/* Dec 3: no "4 of 4 listings match" line anymore. Screen readers still hear the
+                number (visually-hidden), and "Clear filters" shows only when a filter is on. */}
+            <p className="visually-hidden" aria-live="polite">
+              {total} of {totalAvailable} listing{totalAvailable === 1 ? "" : "s"} match.
+            </p>
+            {filtersOn && total > 0 && (
+              <p className="result-note">
                 <button type="button" className="link-button" onClick={clearFilters}>
                   Clear filters
                 </button>
-              )}
-            </p>
+              </p>
+            )}
 
             {total === 0 ? (
               <div className="empty">
@@ -318,10 +320,9 @@ function Marketplace({ user, cart, setCart }) {
               <>
                 <div className={loading ? "listing-grid results-loading" : "listing-grid"} aria-busy={loading}>
                   {listings.map((listing) => (
-                    <ListingCard key={listing.id} listing={listing} photo={photos[listing.crop]}>
-                      {user.role === "buyer" && <AddToCart listing={listing} cart={cart} setCart={setCart} />}
-                      {listing.ownerId === user.uid && <p className="cart-note">This is your listing.</p>}
-                    </ListingCard>
+                    // Dec 3: no "Add to cart" on the cards. A buyer opens the listing (click the
+                    // card) and adds it to the cart there, after seeing all the details.
+                    <ListingCard key={listing.id} listing={listing} photo={photos[listing.crop]} mine={listing.ownerId === user.uid} />
                   ))}
                 </div>
                 <Pagination
@@ -330,6 +331,7 @@ function Marketplace({ user, cart, setCart }) {
                   totalPages={totalPages}
                   total={total}
                   limit={shownLimit}
+                  sizes={[10, 20, 40]}
                   itemName="listings"
                   onPageChange={goToPage}
                   onLimitChange={changeLimit}

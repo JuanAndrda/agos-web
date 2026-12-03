@@ -8,12 +8,20 @@
 // changes, through the live signal), it asks GET /api/listings/:id for each item and uses the NEW
 // price and kilos. A changed price gets a note; a sold-out or deleted item must be removed before
 // sending (Nielsen: visibility of system status, error prevention).
+//
+// Dec 3 (later, Juan's layout): each item has a CHECKMARK on the left and the crop's photo next to
+// it. The photo and the name open the listing's page. Only the CHECKED items count in the Summary
+// and are sent with "Send order request"; the unchecked ones stay in the cart for later.
+// The checkmark is saved on the item itself ("selected: false" when unchecked), so it is
+// remembered with the cart in the browser. A sold-out or deleted item can't be checked.
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { placeOrders } from "../services/ordersService";
 import { getListing } from "../services/listingsService";
 import { listenForChanges } from "../services/liveService";
 import { formatPeso } from "../constants";
+import { getCropPhotos } from "../services/wikipediaService";
+import CropThumb from "../components/CropThumb";
 import ErrorMessage from "../components/ErrorMessage";
 import ConfirmDialog from "../components/ConfirmDialog";
 
@@ -36,6 +44,7 @@ function Cart({ cart, setCart, notify }) {
   const [askClear, setAskClear] = useState(false); // true = the "Clear your cart?" box is open
   const [checks, setChecks] = useState({}); // what changed per item, like { abc123: { oldPrice: 50 } }
   const [refreshCount, setRefreshCount] = useState(0); // +1 = check the items again
+  const [photos, setPhotos] = useState({}); // Wikipedia photos by crop, for items without the farmer's photo
 
   useEffect(() => {
     document.title = "Cart · AgosUgnayan";
@@ -84,9 +93,33 @@ function Cart({ cart, setCart, notify }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshCount]);
 
-  // Change the kilos of one item (the number box)
+  // The crops' Wikipedia photos, once per crop (for items without the farmer's own photo)
+  const cropNames = [...new Set(cart.map((item) => item.listing.crop))].sort().join(",");
+  useEffect(() => {
+    if (!cropNames) return;
+    let stale = false;
+    getCropPhotos(cropNames.split(",")).then((found) => !stale && setPhotos(found));
+    return () => {
+      stale = true;
+    };
+  }, [cropNames]);
+
+  // Change the kilos of one item (the number box). "...item" keeps its checkmark.
   function changeQuantity(listingId, quantityKg) {
-    setCart(cart.map((item) => (item.listing.id === listingId ? { listing: item.listing, quantityKg: quantityKg } : item)));
+    setCart(cart.map((item) => (item.listing.id === listingId ? { ...item, quantityKg: quantityKg } : item)));
+  }
+
+  // The checkmarks. An item is checked unless it says selected: false.
+  function isChecked(item) {
+    return item.selected !== false && !unavailable(item);
+  }
+  function toggleItem(listingId) {
+    setCart(cart.map((item) => (item.listing.id === listingId ? { ...item, selected: item.selected === false } : item)));
+  }
+  // "Select all" checks every item, or unchecks every item when all are checked already
+  function toggleAll() {
+    const allOn = cart.every((item) => unavailable(item) || item.selected !== false);
+    setCart(cart.map((item) => ({ ...item, selected: !allOn })));
   }
 
   // Remove one item: keep every item except this one. The pop-up message has an Undo button
@@ -111,8 +144,12 @@ function Cart({ cart, setCart, notify }) {
     const check = checks[item.listing.id];
     return Boolean(check && (check.gone || check.soldOut));
   }
-  const total = cart.reduce((sum, item) => (unavailable(item) ? sum : sum + (item.quantityKg || 0) * item.listing.pricePerKg), 0);
-  const hasProblem = cart.some((item) => checkItem(item, checks[item.listing.id]) !== "");
+  // Only the CHECKED items count: the Summary, the total and what is sent
+  const chosen = cart.filter((item) => isChecked(item));
+  const total = chosen.reduce((sum, item) => sum + (item.quantityKg || 0) * item.listing.pricePerKg, 0);
+  const hasProblem = chosen.some((item) => checkItem(item, checks[item.listing.id]) !== "");
+  const canCheck = cart.filter((item) => !unavailable(item));
+  const allChecked = canCheck.length > 0 && canCheck.every((item) => item.selected !== false);
   const changedCount = cart.filter((item) => {
     const check = checks[item.listing.id];
     return check && (check.gone || check.soldOut || check.oldPrice !== undefined);
@@ -122,8 +159,10 @@ function Cart({ cart, setCart, notify }) {
     setSending(true);
     setError("");
     try {
-      const orders = await placeOrders(cart); // CREATE: POST /api/orders -> 201 Created
-      setCart([]); // the orders are sent, so empty the cart
+      const orders = await placeOrders(chosen); // CREATE: POST /api/orders -> 201 Created
+      // The checked items are sent, so they leave the cart. The unchecked ones stay.
+      const sentIds = chosen.map((item) => item.listing.id);
+      setCart((current) => current.filter((item) => !sentIds.includes(item.listing.id)));
       setSentCount(orders.length);
       notify(orders.length === 1 ? "Your order request was sent." : `Your ${orders.length} order requests were sent.`);
     } catch (err) {
@@ -169,6 +208,12 @@ function Cart({ cart, setCart, notify }) {
         // Two columns on a laptop: the items (left) and the summary with the total and the button
         // (right, it stays in view while you scroll). On a phone the summary goes under the items.
         <div className="cart-layout">
+          <div className="cart-list-wrap">
+          {/* One checkbox for all the items */}
+          <label className="cart-select-all">
+            <input type="checkbox" checked={allChecked} onChange={toggleAll} disabled={canCheck.length === 0} />
+            Select all ({canCheck.length})
+          </label>
           <ul className="cart-list">
             {cart.map((item) => {
               const { listing } = item;
@@ -177,8 +222,23 @@ function Cart({ cart, setCart, notify }) {
               const inputId = `cart-kilos-${listing.id}`;
               return (
                 <li key={listing.id} className={check.gone || check.soldOut ? "cart-item is-unavailable" : "cart-item"}>
+                  {/* The checkmark: checked items count in the Summary and are sent */}
+                  <input
+                    type="checkbox"
+                    className="cart-check"
+                    checked={isChecked(item)}
+                    disabled={unavailable(item)}
+                    onChange={() => toggleItem(listing.id)}
+                    aria-label={`Include ${listing.title || listing.crop} in this order`}
+                  />
+                  {/* The photo opens the listing's page. tabIndex -1: the name below is the keyboard link. */}
+                  <Link to={`/listings/${listing.id}`} className="cart-photo" tabIndex={-1} aria-hidden="true">
+                    <CropThumb crop={listing.crop} src={listing.thumbUrl || listing.photoUrl} fallback={photos[listing.crop]} size={64} />
+                  </Link>
                   <div className="cart-item-info">
-                    <strong>{listing.title || listing.crop}</strong>
+                    <Link to={`/listings/${listing.id}`} className="cart-item-name">
+                      {listing.title || listing.crop}
+                    </Link>
                     <span className="muted">
                       {listing.title ? `${listing.crop} · ` : ""}
                       {listing.ownerName} · {listing.town}
@@ -235,27 +295,31 @@ function Cart({ cart, setCart, notify }) {
               );
             })}
           </ul>
+          </div>
 
           <aside className="cart-summary" aria-label="Order summary">
             <h2>Summary</h2>
             <dl>
               <div>
                 <dt>Items</dt>
-                <dd>{cart.length}</dd>
+                <dd>
+                  {chosen.length} of {cart.length}
+                </dd>
               </div>
               <div>
                 <dt>Farmers</dt>
                 {/* new Set() keeps each farmer once, so .size = how many different farmers */}
-                <dd>{new Set(cart.map((item) => item.listing.ownerId)).size}</dd>
+                <dd>{new Set(chosen.map((item) => item.listing.ownerId)).size}</dd>
               </div>
               <div className="cart-total">
                 <dt>Total</dt>
                 <dd>₱{formatPeso(total)}</dd>
               </div>
             </dl>
-            <button type="button" className="btn btn-primary btn-block" onClick={handleCheckout} disabled={sending || hasProblem}>
+            <button type="button" className="btn btn-primary btn-block" onClick={handleCheckout} disabled={sending || hasProblem || chosen.length === 0}>
               {sending ? "Sending..." : "Send order request"}
             </button>
+            {chosen.length === 0 && <p className="help">Check at least one item to send.</p>}
             <p className="help">No payment in the app. Each farmer shares the pickup and payment details when they accept.</p>
             <button type="button" className="link-button cart-clear" onClick={() => setAskClear(true)} disabled={sending}>
               Clear cart

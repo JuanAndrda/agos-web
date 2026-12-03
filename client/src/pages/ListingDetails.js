@@ -4,11 +4,14 @@
 //   - Add to cart (buyers) and "Message farmer"
 //   - the seller box: the farmer's name, a link to their profile, and the Follow button
 //   - "More from this farmer": up to 4 of their other crops
+//   - Dec 3 (later): "Follow listing" for buyers, to hear when THIS crop gets a new price or
+//     comes back in stock (POST or DELETE /api/listings/:id/follow). The photo now fills the
+//     whole height of the left side, down to the seller box.
 // It uses ONE endpoint: GET /api/listings/:id (listingsService.js), and Wikipedia for the photo
 // when the farmer didn't add their own. useParams() reads the <id> from the address.
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { getListing } from "../services/listingsService";
+import { getListing, followListing, unfollowListing } from "../services/listingsService";
 import { getFarmer } from "../services/farmersService";
 import { getCropPhotos } from "../services/wikipediaService";
 import { listenForChanges } from "../services/liveService";
@@ -34,6 +37,8 @@ function ListingDetails({ user, cart, setCart, notify }) {
   const [photos, setPhotos] = useState({}); // Wikipedia photos of "More from this farmer", by crop
   const [bigPhoto, setBigPhoto] = useState(""); // the big Wikipedia photo of this crop
   const [following, setFollowing] = useState(false);
+  const [followingListing, setFollowingListing] = useState(false); // do I follow THIS listing?
+  const [followBusy, setFollowBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [reloadCount, setReloadCount] = useState(0);
@@ -49,6 +54,7 @@ function ListingDetails({ user, cart, setCart, notify }) {
         if (stale) return;
         setListing(data.listing);
         setMore(data.moreFromFarmer);
+        setFollowingListing(data.followingListing === true);
         document.title = `${hasOwnTitle(data.listing) ? data.listing.title : data.listing.crop} · AgosUgnayan`;
         // Wikipedia photos: a big one (500 px) for this crop, card size for the other crops
         getCropPhotos([data.listing.crop], 500).then((found) => !stale && setBigPhoto(found[data.listing.crop] || ""));
@@ -76,6 +82,26 @@ function ListingDetails({ user, cart, setCart, notify }) {
 
   // REAL-TIME: reload when any listing changes (the stock may have gone down)
   useEffect(() => listenForChanges("listings", () => setReloadCount((n) => n + 1)), []);
+
+  // Follow or unfollow THIS listing (one button that switches)
+  async function toggleFollowListing() {
+    setFollowBusy(true);
+    try {
+      if (followingListing) {
+        await unfollowListing(listing.id);
+        setFollowingListing(false);
+        notify("You unfollowed this listing.");
+      } else {
+        await followListing(listing.id);
+        setFollowingListing(true);
+        notify("You follow this listing now. The bell tells you when its price changes or it is back in stock.");
+      }
+    } catch (err) {
+      notify(err.message, "error");
+    } finally {
+      setFollowBusy(false);
+    }
+  }
 
   if (loading) return <Loading text="Loading the listing..." />;
   if (error) {
@@ -147,7 +173,18 @@ function ListingDetails({ user, cart, setCart, notify }) {
           {/* What I can do here depends on who I am */}
           <div className="detail-actions">
             {user.role === "buyer" && !sold && <AddToCart listing={listing} cart={cart} setCart={setCart} />}
-            {user.role === "buyer" && sold && <p className="muted">This crop is sold out. Message the farmer or follow them to see their next harvest.</p>}
+            {user.role === "buyer" && sold && <p className="muted">This crop is sold out. Follow this listing to hear when it is back in stock.</p>}
+            {user.role === "buyer" && (
+              <button
+                type="button"
+                className={followingListing ? "btn btn-secondary follow-btn is-following" : "btn btn-secondary follow-btn"}
+                aria-pressed={followingListing}
+                disabled={followBusy}
+                onClick={toggleFollowListing}
+              >
+                {followingListing ? "✓ Following listing" : "+ Follow listing"}
+              </button>
+            )}
             {isMine && (
               <Link to="/my-listings" className="btn btn-secondary">
                 This is your listing: manage it on My Listings
@@ -165,7 +202,6 @@ function ListingDetails({ user, cart, setCart, notify }) {
               <Link to={`/farmers/${listing.ownerId}`} className="seller-box-name">
                 {listing.ownerName}
               </Link>
-              <span className="muted small">Contact number shared after the farmer accepts your order</span>
             </div>
             {/* Messages are between a buyer and a farmer, so only buyers see these two buttons */}
             {user.role === "buyer" && (

@@ -96,6 +96,7 @@ async function farmerDashboard(user) {
       sales: Math.round(sumTotals(orders) * 100) / 100, // accepted + completed, in pesos
       followers: followersSnap.size,
       openRequestsForMyCrops: forMyCrops.length,
+      openRequestsAll: requests.length, // Dec 3: every open buyer request (the "Buyer demand" card)
       unreadMessages: unread,
     },
     pendingOrders: orders.filter((o) => o.status === "pending").slice(0, 5), // these need an answer
@@ -108,12 +109,13 @@ async function farmerDashboard(user) {
 
 // ---- The buyer's dashboard ----
 async function buyerDashboard(user) {
-  const [ordersSnap, followsSnap, requestsSnap, unread, available] = await Promise.all([
+  const [ordersSnap, followsSnap, requestsSnap, unread, available, savedSnap] = await Promise.all([
     adminDb.collection("orders").where("buyerId", "==", user.uid).get(),
     adminDb.collection("follows").where("buyerId", "==", user.uid).get(),
     adminDb.collection("requests").where("buyerId", "==", user.uid).get(),
     unreadMessages(user.uid),
     adminDb.collection("listings").where("status", "==", "available").get(),
+    adminDb.collection("listingFollows").where("buyerId", "==", user.uid).get(), // listings I follow
   ]);
   const orders = newestFirst(ordersSnap.docs.map(orderToJson)).map((o) => {
     // Same privacy rule as orders.js: the farmer's number only after the farmer accepts
@@ -150,6 +152,9 @@ async function buyerDashboard(user) {
       spent: Math.round(sumTotals(orders) * 100) / 100, // accepted + completed, in pesos
       kgBought: orders.filter((o) => o.status === "accepted" || o.status === "completed").reduce((sum, o) => sum + o.quantityKg, 0),
       following: followed.length,
+      followingListings: savedSnap.size,
+      // Dec 3: every crop for sale on the Marketplace right now (with kilos left)
+      cropsForSale: available.docs.filter((doc) => doc.data().quantityKg > 0).length,
       openRequests: openMine.length,
       unreadMessages: unread,
     },

@@ -210,7 +210,7 @@ function Requests({ user, notify }) {
       <div className="page-header">
         <div>
           <h1>My crop requests</h1>
-          <p>Can't find a crop on the Marketplace? Tell farmers what you need. They can message you or send you an offer.</p>
+          <p>Can't find a crop on the Marketplace? Tell farmers what you need.</p>
         </div>
       </div>
 

@@ -1058,3 +1058,57 @@ PATCH /api/notifications/read       -> { ids: [...] } or { all: true }
 Heuristics: visibility of system status (the number, live), match with the real world (plain sentences with names, kilos and pesos), recognition rather than recall (each one opens the right page), consistency (same icons and colors as the rest of the app).
 
 Tests (local emulators): 26 API checks (who gets what, no duplicates, read/unread, nobody can mark someone else's) and 73 screen checks on laptop and two phone sizes (real-time in two tabs, read on view, click opens the page, no sideways scroll).
+
+## 25. Juan's layout round: dashboard cards, 5-per-row Marketplace, Following, Cart checkmarks (Dec 3)
+
+This round is mostly about **what the screen shows**, plus one small new API feature (following one listing).
+
+### Shorter page texts
+
+The long sentences under the page titles were cut to one idea each, for example "The crops you are selling." on My Listings and "Order requests from buyers for your crops." on Orders. The help that used to be in those sentences is still in the "How do orders work?" panel and on the buttons themselves.
+
+### Dashboard: 4 cards with numbers only
+
+- **Farmers:** Buyer requests (open requests for crops YOU sell), Active listings, Buyer demand (ALL open buyer requests), Latest PSA crops (how many crops PSA priced in its newest month, with the month in the label).
+- **Buyers:** Crops for sale, My orders, Following (farmers + listings you follow), Latest PSA crops.
+- The server adds the new numbers in `server/dashboard.js` (`openRequestsAll`, `cropsForSale`, `followingListings`). The PSA number comes from the same `GET /api/crops` the crop picker uses, so no new endpoint was needed.
+- Under the dashboard there is a small **Market prices** strip: 6 popular crops with their newest PSA price, and "See all prices →" to the full page.
+
+### Marketplace: smaller cards, 5 in a row
+
+- `ListingCard.js` now shows only what a buyer needs to choose: photo, title, crop, price, kilos and town, and the farmer. The harvest date, the notes and **Add to cart** moved to the listing's own page, so a buyer opens a listing before buying.
+- The grid is 5 columns on a laptop, then 4, 3 and 2 as the screen gets smaller (CSS `grid-template-columns: repeat(5, minmax(0, 1fr))` plus media queries). The page shows 20 listings at a time (10, 20 or 40 in "Per page"), so the rows are full.
+- **SearchBar.js:** the search box goes all the way across, says "Search", and has a magnifying glass on the left (a small SVG). The label is still there for screen readers, just hidden on screen. Market Prices uses the same component, so it changed too.
+
+### Orders: columns that line up
+
+Each order row is its own CSS grid. The buttons column used to be `auto`, so a row with wide buttons ("Mark as completed") was a different width from a row with small buttons, and the Buyer, Total and Status columns moved from row to row. Now that column has a **fixed width (250px)** in every row and in the column names, so everything lines up like a table, and buttons wrap inside their column. On a phone each order is a small stacked block: the crop line, then the status, then the buyer and total, then the buttons.
+
+### Following: Farmers and Listings
+
+- **New feature, following ONE listing.** A buyer presses "+ Follow listing" on a listing's page. The bell then tells them when that listing gets a **new price** or is **back in stock**.
+- Saved in a new collection `listingFollows`, one document per buyer + listing with the ID `<buyer id>_<listing id>` (so following twice is still one document, the same idea as `follows` for farmers). Only the server reads it.
+- New endpoints in `server/listings.js` (written above `/:id`, so the words are not read as a listing ID):
+
+```
+GET    /api/listings/followed      -> the listings I follow (a deleted one comes back as { id, deleted: true })
+POST   /api/listings/:id/follow    -> 201 Created
+DELETE /api/listings/:id/follow    -> 200 OK
+GET    /api/listings/:id           -> now also says followingListing: true/false
+```
+
+- The price notification: the PATCH remembers the old price inside its transaction, and if the new price is different, `tellFollowers(..., "price")` sends "Rosa's Okra is now ₱35/kg (was ₱40)". The key is `listing_<id>_price`, so many price changes stay ONE notification that moves back to the top.
+- `pages/Following.js` has two sections. **Farmers:** vertical cards, 3 in a row, with Message and **Unfollow** (FollowButton got a `followingText` prop for that word). **Listings:** the same small cards as the Marketplace, each with Unfollow (and Undo in the pop-up message).
+
+### Cart: checkmarks and photos
+
+- Each item has a checkmark on the left and the crop's photo next to it. The photo and the name open the listing's page.
+- Only the **checked** items count in the Summary ("Items 1 of 2", Farmers, Total) and are sent with "Send order request". The unchecked ones **stay in the cart** for later.
+- The checkmark is saved on the item itself (`selected: false` when unchecked), so it is remembered with the cart in the browser's localStorage. A sold-out or deleted item can't be checked, so it no longer blocks sending the rest.
+
+### Listing page and footer
+
+- The listing page no longer says "Contact number shared after the farmer accepts your order". The photo now fills the whole left side down to the seller box: both columns stretch to the same height (`align-items: stretch`) and the picture grows to fill its column (`flex: 1`, `object-fit: cover`).
+- **Footer.js:** the Explore links are the SAME as the top bar, in the same order. It reads the `PAGES` list exported from `Navbar.js`, so the two can never be different, then adds Messages, Following and Cart (buyers) and Notifications.
+
+Tests (local emulators): 20 new API checks (follow a listing, price and restock notes, no duplicates, the new dashboard numbers) and 99 new screen checks on a laptop and a phone (4 cards, 5 cards in a row, search bar, Following sections, cart checkmarks and totals, order columns lining up, footer = top bar, no sideways scroll). All the older suites still pass.

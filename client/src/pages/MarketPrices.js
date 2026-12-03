@@ -102,7 +102,6 @@ function MarketPrices() {
           label="Search a crop"
           value={search}
           onChange={setSearch}
-          placeholder="Start typing, e.g. pe for pechay"
         />
       </div>
 

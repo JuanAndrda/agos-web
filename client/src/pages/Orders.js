@@ -510,7 +510,7 @@ function Orders({ user, notify }) {
           <h1>Orders</h1>
           <p>
             {isFarmer
-              ? "Order requests from buyers for your crops. Accept or decline each one, then mark it completed after pickup."
+              ? "Order requests from buyers for your crops."
               : "Your order requests. The farmer accepts or declines each one."}
           </p>
         </div>
