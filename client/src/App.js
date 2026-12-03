@@ -21,6 +21,14 @@ import Marketplace from "./pages/Marketplace";
 import MyListings from "./pages/MyListings";
 import Cart from "./pages/Cart";
 import Orders from "./pages/Orders";
+import Dashboard from "./pages/Dashboard";
+import ListingDetails from "./pages/ListingDetails";
+import FarmerProfile from "./pages/FarmerProfile";
+import Following from "./pages/Following";
+import Requests from "./pages/Requests";
+import Demand from "./pages/Demand";
+import Messages from "./pages/Messages";
+import Loading from "./components/Loading";
 
 // The cart is saved in the browser's localStorage, one cart per person: "agos-cart-<their uid>".
 // localStorage only keeps text, so we save the cart as JSON text and read it back with JSON.parse.
@@ -121,8 +129,12 @@ function App() {
         <Routes>
           <Route path="/login" element={<Login user={user} />} />
           <Route path="/register" element={<Register user={user} refreshUser={refreshUser} />} />
-          {/* The landing page: anyone can see it, so it has no ProtectedRoute */}
-          <Route path="/" element={<Home user={user} />} />
+          {/* "/" (Dec 3): visitors see the landing page (Home). Logged-in people see THEIR
+              dashboard instead, which is different for farmers and buyers (Dashboard.js). */}
+          <Route
+            path="/"
+            element={checkingLogin ? <Loading /> : user ? <Dashboard user={user} /> : <Home user={user} />}
+          />
           {/* ProtectedRoute: only for logged-in people (and for some pages, only one role) */}
           <Route
             path="/prices"
@@ -169,6 +181,64 @@ function App() {
             element={
               <ProtectedRoute user={user} checkingLogin={checkingLogin}>
                 <Orders user={user} notify={notify} />
+              </ProtectedRoute>
+            }
+          />
+          {/* Added Dec 3: one listing, a farmer's profile, Following, requests, demand, messages */}
+          <Route
+            path="/listings/:id"
+            element={
+              <ProtectedRoute user={user} checkingLogin={checkingLogin}>
+                <ListingDetails user={user} cart={cart} setCart={setCart} notify={notify} />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/farmers/:id"
+            element={
+              <ProtectedRoute user={user} checkingLogin={checkingLogin}>
+                <FarmerProfile user={user} cart={cart} setCart={setCart} notify={notify} />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/following"
+            element={
+              <ProtectedRoute user={user} checkingLogin={checkingLogin} role="buyer">
+                <Following user={user} notify={notify} />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/requests"
+            element={
+              <ProtectedRoute user={user} checkingLogin={checkingLogin} role="buyer">
+                <Requests user={user} notify={notify} />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/demand"
+            element={
+              <ProtectedRoute user={user} checkingLogin={checkingLogin} role="farmer">
+                <Demand user={user} />
+              </ProtectedRoute>
+            }
+          />
+          {/* Two addresses, one page: /messages (the inbox) and /messages/<their id> (one chat) */}
+          <Route
+            path="/messages"
+            element={
+              <ProtectedRoute user={user} checkingLogin={checkingLogin}>
+                <Messages user={user} notify={notify} />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/messages/:otherId"
+            element={
+              <ProtectedRoute user={user} checkingLogin={checkingLogin}>
+                <Messages user={user} notify={notify} />
               </ProtectedRoute>
             }
           />

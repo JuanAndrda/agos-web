@@ -1,0 +1,198 @@
+// ListingDetails.js: the page of ONE listing, at /listings/<id> (added Dec 3).
+// A buyer clicks a card on the Marketplace and sees everything about that crop and its seller:
+//   - the big photo, the title, the price, the kilos, the town, the harvest date and the notes
+//   - Add to cart (buyers) and "Message farmer"
+//   - the seller box: the farmer's name, a link to their profile, and the Follow button
+//   - "More from this farmer": up to 4 of their other crops
+// It uses ONE endpoint: GET /api/listings/:id (listingsService.js), and Wikipedia for the photo
+// when the farmer didn't add their own. useParams() reads the <id> from the address.
+import { useEffect, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import { getListing } from "../services/listingsService";
+import { getFarmer } from "../services/farmersService";
+import { getCropPhotos } from "../services/wikipediaService";
+import { listenForChanges } from "../services/liveService";
+import { formatPeso, cropLink, hasOwnTitle } from "../constants";
+import Loading from "../components/Loading";
+import ErrorMessage from "../components/ErrorMessage";
+import ListingCard from "../components/ListingCard";
+import AddToCart from "../components/AddToCart";
+import FollowButton from "../components/FollowButton";
+
+// "2026-11-18" -> "Nov 18, 2026"
+function formatDate(text) {
+  if (!text) return "";
+  const [year, month, day] = text.slice(0, 10).split("-").map(Number);
+  return new Date(year, month - 1, day).toLocaleDateString("en-PH", { month: "short", day: "numeric", year: "numeric" });
+}
+
+// user, cart, setCart and notify are props from App.js
+function ListingDetails({ user, cart, setCart, notify }) {
+  const { id } = useParams(); // the listing ID from the address /listings/<id>
+  const [listing, setListing] = useState(null);
+  const [more, setMore] = useState([]); // more from this farmer
+  const [photos, setPhotos] = useState({}); // Wikipedia photos, by crop name
+  const [following, setFollowing] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [reloadCount, setReloadCount] = useState(0);
+
+  // READ: GET /api/listings/:id. Runs when the page opens, when the id changes (a click on
+  // "More from this farmer"), and when a live signal says a listing changed.
+  useEffect(() => {
+    let stale = false;
+    async function load() {
+      setError("");
+      try {
+        const data = await getListing(id);
+        if (stale) return;
+        setListing(data.listing);
+        setMore(data.moreFromFarmer);
+        document.title = `${hasOwnTitle(data.listing) ? data.listing.title : data.listing.crop} · AgosUgnayan`;
+        // Wikipedia photos for this crop and the other crops (one request for all of them)
+        const crops = [...new Set([data.listing.crop, ...data.moreFromFarmer.map((l) => l.crop)])];
+        getCropPhotos(crops).then((found) => !stale && setPhotos(found));
+      } catch (err) {
+        if (!stale) setError(err.message);
+      } finally {
+        if (!stale) setLoading(false);
+      }
+    }
+    load();
+    return () => {
+      stale = true; // an old, slow answer must not replace a newer one
+    };
+  }, [id, reloadCount]);
+
+  // Is this farmer followed? The farmer profile endpoint knows; we ask it only for buyers.
+  useEffect(() => {
+    if (!listing || user.role !== "buyer") return;
+    getFarmer(listing.ownerId)
+      .then((farmer) => setFollowing(farmer.following))
+      .catch(() => {}); // if it fails, the Follow button just starts as "Follow"
+  }, [listing, user.role]);
+
+  // REAL-TIME: reload when any listing changes (the stock may have gone down)
+  useEffect(() => listenForChanges("listings", () => setReloadCount((n) => n + 1)), []);
+
+  if (loading) return <Loading text="Loading the listing..." />;
+  if (error) {
+    return (
+      <section>
+        <Link to="/marketplace" className="back-link">
+          ← Back to the Marketplace
+        </Link>
+        <ErrorMessage message={error} onRetry={() => setReloadCount((n) => n + 1)} />
+      </section>
+    );
+  }
+
+  const isMine = listing.ownerId === user.uid;
+  const sold = listing.status === "sold";
+  const photo = listing.photoUrl || photos[listing.crop];
+  const heading = hasOwnTitle(listing) ? listing.title : listing.crop;
+
+  return (
+    <section className="details-page">
+      <Link to="/marketplace" className="back-link">
+        ← Back to the Marketplace
+      </Link>
+
+      <div className="listing-detail">
+        <div className="listing-detail-media">
+          {photo ? (
+            <img src={photo} alt={listing.photoUrl ? `${listing.crop} from ${listing.ownerName}` : `${listing.crop}, from Wikipedia`} />
+          ) : (
+            <span className="listing-photo-empty" aria-hidden="true">
+              {listing.crop[0]}
+            </span>
+          )}
+          {!listing.photoUrl && photo && <p className="photo-source">Sample photo from Wikipedia</p>}
+        </div>
+
+        <div className="listing-detail-info">
+          <span className={sold ? "status status-sold" : "status status-available"}>
+            {sold ? (listing.quantityKg === 0 ? "Sold out" : "Sold") : "Available"}
+          </span>
+          <h1>{heading}</h1>
+          <Link to={cropLink(listing.crop)} className="listing-crop">
+            {listing.crop}: see PSA prices →
+          </Link>
+          <p className="listing-price listing-price-big">
+            ₱{formatPeso(listing.pricePerKg)} <span>/ kg</span>
+          </p>
+
+          <dl className="detail-facts">
+            <div>
+              <dt>Available</dt>
+              <dd>{Number(listing.quantityKg).toLocaleString("en-PH")} kg</dd>
+            </div>
+            <div>
+              <dt>Town</dt>
+              <dd>{listing.town}</dd>
+            </div>
+            <div>
+              <dt>Harvest</dt>
+              <dd>{listing.harvestDate ? formatDate(listing.harvestDate) : "Not given"}</dd>
+            </div>
+            <div>
+              <dt>Posted</dt>
+              <dd>{listing.createdAt ? formatDate(listing.createdAt) : ""}</dd>
+            </div>
+          </dl>
+          {listing.notes && <p className="listing-notes">"{listing.notes}"</p>}
+
+          {/* What I can do here depends on who I am */}
+          <div className="detail-actions">
+            {user.role === "buyer" && !sold && <AddToCart listing={listing} cart={cart} setCart={setCart} />}
+            {user.role === "buyer" && sold && <p className="muted">This crop is sold out. Message the farmer or follow them to see their next harvest.</p>}
+            {isMine && (
+              <Link to="/my-listings" className="btn btn-secondary">
+                This is your listing: manage it on My Listings
+              </Link>
+            )}
+          </div>
+
+          {/* The seller box */}
+          <div className="seller-box">
+            <span className="avatar avatar-lg" aria-hidden="true">
+              {(listing.ownerName || "?")[0].toUpperCase()}
+            </span>
+            <div className="seller-box-text">
+              <span className="muted small">Sold by</span>
+              <Link to={`/farmers/${listing.ownerId}`} className="seller-box-name">
+                {listing.ownerName}
+              </Link>
+              <span className="muted small">Contact number shared after the farmer accepts your order</span>
+            </div>
+            {/* Messages are between a buyer and a farmer, so only buyers see these two buttons */}
+            {user.role === "buyer" && (
+              <div className="seller-box-actions">
+                <FollowButton farmerId={listing.ownerId} farmerName={listing.ownerName} following={following} onChange={setFollowing} notify={notify} />
+                <Link to={`/messages/${listing.ownerId}`} className="btn btn-secondary">
+                  Message farmer
+                </Link>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {more.length > 0 && (
+        <div className="detail-more">
+          <div className="section-head">
+            <h2>More from {listing.ownerName}</h2>
+            <Link to={`/farmers/${listing.ownerId}`}>See profile →</Link>
+          </div>
+          <div className="listing-grid">
+            {more.map((l) => (
+              <ListingCard key={l.id} listing={l} photo={photos[l.crop]} />
+            ))}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+export default ListingDetails;

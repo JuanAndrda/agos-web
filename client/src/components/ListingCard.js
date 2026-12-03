@@ -7,6 +7,8 @@
 // shown first. With neither, the card shows the crop's first letter.
 // The heading is the farmer's listing title (Dec 2); the crop name stays under it as a link.
 // "showFarmer" = false hides the farmer's name and contact number.
+// Dec 3: the card is CLICKABLE. The photo and the title open the listing's details page
+// (/listings/<id>), and the farmer's name opens the farmer's profile (/farmers/<id>).
 import { Link } from "react-router-dom";
 import { formatPeso, cropLink, hasOwnTitle } from "../constants";
 
@@ -40,7 +42,9 @@ function ListingCard({ listing, photo, children, showFarmer = true }) {
   return (
     <article className={sold ? "listing-card sold" : "listing-card"}>
       {/* The crop photo from Wikipedia. The farmer never uploads a photo: we show the crop's own. */}
-      <div className="listing-media">
+      {/* The photo is a link to the details page. tabIndex -1 + aria-hidden: keyboard and screen
+          reader users get ONE link per card (the title below), not two links to the same page. */}
+      <Link to={`/listings/${listing.id}`} className="listing-media" tabIndex={-1} aria-hidden="true">
         {listing.photoUrl ? (
           <img className="listing-photo" src={listing.photoUrl} alt={`${listing.crop} from ${listing.ownerName}`} loading="lazy" />
         ) : photo ? (
@@ -54,12 +58,16 @@ function ListingCard({ listing, photo, children, showFarmer = true }) {
         <span className={sold ? "status status-sold" : "status status-available"}>
           {soldOut ? "Sold out" : sold ? "Sold" : "Available"}
         </span>
-      </div>
+      </Link>
 
       <div className="listing-body">
         <div className="listing-title">
           {/* The farmer's title, or the crop for listings posted before titles existed */}
-          <h3>{hasOwnTitle(listing) ? listing.title : <Link to={cropLink(listing.crop)}>{listing.crop}</Link>}</h3>
+          <h3>
+            <Link to={`/listings/${listing.id}`} className="listing-link">
+              {hasOwnTitle(listing) ? listing.title : listing.crop}
+            </Link>
+          </h3>
           {/* Test data made by server/demo/seed.js, so nobody takes it for a real farmer's listing */}
           {listing.demo && <span className="demo-badge">Demo</span>}
         </div>
@@ -97,9 +105,9 @@ function ListingCard({ listing, photo, children, showFarmer = true }) {
             farmer who owns the listing; a buyer gets it on their order after the farmer accepts. */}
         {showFarmer && (
           <div className="listing-seller">
-            <span className="seller-name" title={listing.ownerName}>
+            <Link to={`/farmers/${listing.ownerId}`} className="seller-name" title={`See ${listing.ownerName}'s profile`}>
               <strong>{listing.ownerName}</strong>
-            </span>
+            </Link>
             {listing.contactNumber ? (
               // "tel:" opens the phone app on a phone, so it can call or text in one tap
               <a href={`tel:${listing.contactNumber}`} className="contact-link">

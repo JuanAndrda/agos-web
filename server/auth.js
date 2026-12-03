@@ -47,7 +47,7 @@ export function requireFarmer(req, res, next) {
 export function requireBuyer(req, res, next) {
   if (req.user.role !== "buyer") {
     // 403 Forbidden
-    return res.status(403).json({ error: "Only buyers can place orders." });
+    return res.status(403).json({ error: "Only buyers can do this." });
   }
   next();
 }

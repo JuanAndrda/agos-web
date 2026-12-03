@@ -44,5 +44,19 @@ service cloud.firestore {
       allow read: if request.auth != null;
       allow write: if false;
     }
+
+    // Added Dec 3: follows, requests and chats (with their messages). Like listings and orders,
+    // ONLY our server (Firebase Admin) reads and writes them: server/farmers.js, requests.js and
+    // messages.js. The browser gets them through our API. "{document=**}" also covers the
+    // messages subcollection inside each chat.
+    match /follows/{followId} {
+      allow read, write: if false;
+    }
+    match /requests/{requestId} {
+      allow read, write: if false;
+    }
+    match /chats/{document=**} {
+      allow read, write: if false;
+    }
   }
 }

@@ -13,16 +13,17 @@ function Login({ user }) {
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   // If ProtectedRoute sent us here from a page (like /crops/Tomato), it saved that page in
-  // location.state.from, so we can go back there after login. Otherwise we go to /prices.
+  // location.state.from, so we can go back there after login. Otherwise we go to "/", which
+  // shows the person's dashboard (Dec 3; before, it was /prices).
   const location = useLocation();
-  const goTo = location.state && location.state.from ? location.state.from : "/prices";
+  const goTo = location.state && location.state.from ? location.state.from : "/";
 
   // The name in the browser tab
   useEffect(() => {
     document.title = "Log in · AgosUgnayan";
   }, []);
 
-  // Already logged in? Go to the page you wanted, or the prices. (This also runs right after a successful login.)
+  // Already logged in? Go to the page you wanted, or the dashboard. (This also runs right after a successful login.)
   if (user) return <Navigate to={goTo} replace />;
 
   async function handleSubmit(event) {

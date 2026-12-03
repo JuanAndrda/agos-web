@@ -2801,3 +2801,924 @@ a.summary-box:hover {
     grid-template-columns: 1fr;
   }
 }
+
+/* =========================================================
+   19. Added Dec 3: listing details, farmer profile, Following, dashboards,
+       buyer requests and demand, messages and offers
+   Same tokens as everything above, so the new pages look like the old ones.
+   ========================================================= */
+
+/* ---- Clickable cards: the photo and the title open the listing ---- */
+a.listing-media {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+}
+.listing-card:hover .listing-photo {
+  filter: brightness(1.03);
+}
+.listing-link {
+  color: var(--ink);
+  text-decoration: none;
+}
+.listing-link:hover {
+  color: var(--brand);
+  text-decoration: underline;
+}
+a.seller-name {
+  color: var(--ink);
+  text-decoration: none;
+}
+a.seller-name:hover strong {
+  color: var(--brand);
+  text-decoration: underline;
+}
+
+/* A heading with a "See all →" link on the right */
+.section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.section-head h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+.section-head a {
+  font-size: 0.88rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.section-title {
+  font-size: 1.15rem;
+  margin: 32px 0 14px;
+}
+.page-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+/* Small labels like "You sell this" and "New" */
+.tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand-strong);
+  font-family: var(--body);
+  font-size: 0.72rem;
+  font-weight: 600;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.tag-new {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.avatar-lg {
+  width: 44px;
+  height: 44px;
+  font-size: 1rem;
+}
+.avatar-xl {
+  width: 72px;
+  height: 72px;
+  font-size: 1.6rem;
+}
+.follow-btn {
+  min-width: 120px;
+}
+.follow-btn.is-following {
+  color: var(--brand-strong);
+  border-color: var(--brand-line);
+  background: var(--brand-soft);
+}
+
+/* ---- Listing details ---- */
+.listing-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 32px;
+  align-items: start;
+}
+.listing-detail-media img,
+.listing-detail-media .listing-photo-empty {
+  display: grid;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.photo-source {
+  margin: 6px 0 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.listing-detail-info h1 {
+  margin: 10px 0 4px;
+}
+.listing-detail-info .status {
+  border: 1px solid var(--border);
+}
+.listing-price-big {
+  font-size: 2rem;
+  margin: 14px 0 16px;
+}
+.detail-facts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0 0 16px;
+  padding: 14px 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.detail-facts dt,
+.profile-stats dt,
+.request-facts dt {
+  font-size: 0.74rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.detail-facts dd,
+.request-facts dd {
+  margin: 2px 0 0;
+  font-weight: 600;
+}
+.detail-actions {
+  margin: 16px 0;
+}
+.detail-actions:empty {
+  display: none;
+}
+.seller-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 14px;
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+.seller-box-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 160px;
+}
+.seller-box-name {
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: 1.05rem;
+  color: var(--ink);
+  text-decoration: none;
+}
+.seller-box-name:hover {
+  color: var(--brand);
+  text-decoration: underline;
+}
+.seller-box-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.detail-more {
+  margin-top: 40px;
+}
+
+/* ---- Farmer profile ---- */
+.profile-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px 20px;
+  margin-bottom: 8px;
+}
+.profile-head h1 {
+  margin: 0 0 2px;
+}
+.profile-head p {
+  margin: 0;
+}
+.profile-head .eyebrow {
+  color: var(--brand);
+}
+.profile-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.profile-stats {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 4px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+.profile-stats dd {
+  margin: 2px 0 0;
+  font-family: var(--display);
+  font-size: 1.4rem;
+  font-weight: 700;
+}
+
+/* ---- Following ---- */
+.follow-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+.follow-row {
+  display: grid;
+  grid-template-columns: minmax(200px, 1fr) minmax(0, 2fr) auto;
+  align-items: center;
+  gap: 16px 24px;
+  padding: 18px 20px;
+}
+.follow-who {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.follow-who > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.mini-listings {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.mini-listings a {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  text-decoration: none;
+  color: var(--ink);
+  min-height: 44px;
+}
+.mini-listings a:hover {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+.mini-name {
+  font-weight: 600;
+  font-size: 0.9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mini-sub {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.follow-none {
+  margin: 0;
+}
+.follow-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+/* ---- Dashboards ---- */
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 20px;
+}
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  color: var(--ink);
+  text-decoration: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+a.stat:hover {
+  border-color: var(--brand);
+  box-shadow: var(--shadow-sm);
+}
+.stat-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.stat-value {
+  font-family: var(--display);
+  font-size: 1.55rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.stat-note {
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+/* Needs attention: gold edge (and the label says why, so it is not color alone) */
+.stat-alert {
+  border-color: #f1dcae;
+  background: var(--accent-soft);
+}
+.stat-alert .stat-label {
+  color: var(--accent-ink);
+}
+.dash-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.dash-panel {
+  padding: 20px;
+}
+.dash-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.dash-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+.dash-row:first-child {
+  border-top: none;
+  padding-top: 0;
+}
+.dash-row > div:first-child {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.dash-row-title {
+  font-weight: 600;
+  color: var(--ink);
+  text-decoration: none;
+}
+a.dash-row-title:hover {
+  color: var(--brand);
+  text-decoration: underline;
+}
+.dash-row-end {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  text-align: right;
+  flex-shrink: 0;
+}
+.low-kg {
+  color: var(--accent-ink);
+  white-space: nowrap;
+}
+/* "Most wanted crops": a simple bar chart made of <span>s */
+.demand-bars {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.demand-bars li {
+  display: grid;
+  grid-template-columns: minmax(110px, 1.2fr) minmax(0, 2fr) auto;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.9rem;
+}
+.demand-bar-label {
+  font-weight: 600;
+}
+.demand-bar {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.demand-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--brand);
+}
+.demand-bar-kg {
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+
+/* ---- Buyer requests and Demand ---- */
+.requests-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  gap: 24px;
+  align-items: start;
+}
+.request-form .btn {
+  width: 100%;
+}
+.form-row-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 16px;
+}
+.requests-layout .section-title {
+  margin-top: 0;
+}
+.request-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+.request-grid {
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+}
+.request-card {
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.request-card.is-closed {
+  background: var(--surface-2);
+}
+.request-card h3 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+.request-card h3 a {
+  color: var(--ink);
+}
+.request-card p {
+  margin: 0;
+}
+.request-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+.request-tags {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+}
+.request-state {
+  flex-shrink: 0;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.request-open {
+  background: var(--brand-soft);
+  color: var(--brand-strong);
+}
+.request-closed {
+  background: var(--border);
+  color: var(--ink-2);
+}
+.request-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.request-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: auto;
+}
+.demand-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 24px;
+}
+.demand-toolbar .field {
+  margin: 0;
+  flex: 1;
+  min-width: 220px;
+  max-width: 360px;
+}
+.demand-toolbar .category-chips {
+  margin: 0;
+}
+
+/* ---- Messages ---- */
+.messages-header {
+  margin-bottom: 16px;
+}
+.messages-layout {
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  height: min(680px, calc(100vh - 220px));
+  min-height: 440px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+.inbox {
+  border-right: 1px solid var(--border);
+  overflow-y: auto;
+  padding: 12px;
+}
+.inbox-title {
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  margin: 4px 8px 10px;
+}
+.inbox-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.inbox-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border-radius: var(--radius);
+  color: var(--ink);
+  text-decoration: none;
+}
+.inbox-item:hover {
+  background: var(--surface-2);
+}
+.inbox-item.active {
+  background: var(--brand-soft);
+}
+.inbox-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.inbox-name {
+  font-weight: 600;
+  font-size: 0.92rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.inbox-last {
+  font-size: 0.84rem;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.inbox-last.unread {
+  color: var(--ink);
+  font-weight: 600;
+}
+.inbox-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+.unread-count {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--brand);
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 20px;
+  text-align: center;
+}
+.chat {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.chat > .loading,
+.chat > .back-link,
+.chat > .error-box {
+  margin: 16px;
+}
+.chat-empty {
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+.chat-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.chat-back {
+  display: none; /* only on phones, see below */
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  border-radius: var(--radius);
+  font-size: 1.2rem;
+  text-decoration: none;
+  color: var(--ink);
+}
+.chat-head-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.chat-name {
+  font-weight: 700;
+  color: var(--ink);
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+a.chat-name:hover {
+  color: var(--brand);
+  text-decoration: underline;
+}
+.chat-messages {
+  flex: 1;
+  overflow-y: auto;
+  list-style: none;
+  margin: 0;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--bg);
+}
+.chat-hint {
+  margin: auto;
+  max-width: 40ch;
+  text-align: center;
+  color: var(--muted);
+}
+.bubble-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  max-width: min(78%, 520px);
+}
+.bubble-row.mine {
+  align-self: flex-end;
+  align-items: flex-end;
+}
+.bubble {
+  margin: 0;
+  padding: 9px 14px;
+  border-radius: 16px 16px 16px 4px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  white-space: pre-wrap; /* keeps the new lines the person typed */
+  overflow-wrap: anywhere;
+}
+.mine .bubble {
+  border-radius: 16px 16px 4px 16px;
+  background: var(--brand);
+  border-color: var(--brand);
+  color: #fff;
+}
+.bubble-time {
+  margin-top: 2px;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+.chat-end {
+  list-style: none;
+}
+.chat-input {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+.chat-input textarea {
+  resize: none;
+  max-height: 120px;
+}
+/* An offer inside the chat */
+.offer-card {
+  width: min(340px, 100%);
+  padding: 14px 16px;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  border: 1px solid var(--brand-line);
+  box-shadow: var(--shadow-sm);
+}
+.offer-label {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.offer-main {
+  margin: 8px 0 2px;
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: 1.05rem;
+}
+.offer-sum {
+  margin: 0 0 10px;
+  color: var(--ink-2);
+}
+.offer-details {
+  margin: 0 0 10px;
+  display: grid;
+  gap: 6px;
+  font-size: 0.88rem;
+}
+.offer-details dt {
+  font-weight: 600;
+  color: var(--muted);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+}
+.offer-details dd {
+  margin: 0;
+}
+.offer-status {
+  margin: 0;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.offer-accepted {
+  border-color: var(--brand);
+}
+.offer-accepted .offer-status {
+  color: var(--brand-strong);
+}
+.offer-declined,
+.offer-withdrawn {
+  opacity: 0.75;
+}
+.offer-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+.offer-link {
+  display: inline-block;
+  margin-top: 8px;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+.offer-total {
+  margin: 4px 0;
+  font-size: 1.05rem;
+}
+
+/* ---- Smaller screens ---- */
+/* Dec 3: the top bar has more icons now, so the person's name hides a bit earlier (the initials
+   and the role stay), and the name block never gets squeezed under the Log out button */
+@media (max-width: 1280px) {
+  .user-name-text {
+    display: none;
+  }
+}
+.user-name {
+  flex-shrink: 0;
+}
+@media (max-width: 1000px) {
+  .stat-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .follow-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .mini-listings {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+}
+@media (max-width: 820px) {
+  .listing-detail,
+  .requests-layout,
+  .dash-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .messages-layout {
+    grid-template-columns: 260px minmax(0, 1fr);
+  }
+}
+@media (max-width: 600px) {
+  .stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .stat {
+    padding: 12px;
+  }
+  .stat-value {
+    font-size: 1.3rem;
+  }
+  .detail-facts,
+  .profile-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .listing-price-big {
+    font-size: 1.7rem;
+  }
+  .profile-head {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .profile-head-actions {
+    grid-column: 1 / -1;
+  }
+  .follow-row {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 16px;
+  }
+  .mini-listings {
+    grid-template-columns: minmax(0, 1fr);
+    grid-row: auto;
+  }
+  .follow-actions {
+    justify-content: flex-start;
+  }
+  .form-row-2,
+  .request-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .request-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .demand-bars li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .demand-bar {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+  /* Messages on a phone: ONE column. The inbox OR the chat, never both. */
+  .messages-layout {
+    grid-template-columns: minmax(0, 1fr);
+    height: calc(100vh - 190px);
+    min-height: 420px;
+  }
+  .hide-on-phone {
+    display: none;
+  }
+  .inbox {
+    border-right: none;
+  }
+  .chat-back {
+    display: inline-grid;
+  }
+  .bubble-row {
+    max-width: 88%;
+  }
+  .messages-header p {
+    display: none; /* more room for the chat */
+  }
+}

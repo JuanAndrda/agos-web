@@ -13,6 +13,10 @@ import { fetchPsaPrices } from "./psa.js";
 import { CROPS, CATEGORIES, findCrop } from "./crops.js";
 import listingsRouter from "./listings.js";
 import ordersRouter from "./orders.js";
+import farmersRouter from "./farmers.js";
+import requestsRouter from "./requests.js";
+import messagesRouter from "./messages.js";
+import dashboardRouter from "./dashboard.js";
 
 const app = express();
 app.use(cors()); // lets our React app (a different port) call this server
@@ -202,6 +206,12 @@ app.use("/api/listings", listingsRouter);
 
 // ---- Endpoints 8 to 11: our orders API, POST, GET and PATCH (see orders.js) ----
 app.use("/api/orders", ordersRouter);
+
+// ---- Added Dec 3: farmer profiles and following, buyer requests, messages, the dashboard ----
+app.use("/api/farmers", farmersRouter); // see farmers.js
+app.use("/api/requests", requestsRouter); // see requests.js
+app.use("/api/messages", messagesRouter); // see messages.js
+app.use("/api/dashboard", dashboardRouter); // see dashboard.js
 
 // Any other address: answer with 404 Not Found (as JSON, not an HTML page)
 app.use((req, res) => {

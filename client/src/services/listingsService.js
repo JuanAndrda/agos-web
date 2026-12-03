@@ -93,3 +93,15 @@ export async function deleteListing(id) {
   });
   return readResponse(response);
 }
+
+// READ ONE: GET /api/listings/abc123 -> one listing for its details page (added Dec 3)
+// Answer: { listing, moreFromFarmer: [up to 4 other listings of the same farmer] }
+// Success: 200 OK. Deleted listing: 404 Not Found.
+export async function getListing(id) {
+  const token = await auth.currentUser.getIdToken();
+  const response = await fetch("/api/listings/" + id, {
+    method: "GET",
+    headers: { Authorization: "Bearer " + token },
+  });
+  return readResponse(response);
+}

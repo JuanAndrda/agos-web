@@ -72,7 +72,7 @@ function findProblems(f) {
 
 // Firestore gives the data and the ID separately, and saves the time as a Timestamp.
 // We send React one plain object, with the time as text like "2026-11-15T12:30:00.000Z".
-function toJson(doc) {
+export function toJson(doc) {
   const data = doc.data();
   // cleanCropName: a listing saved as "Banana (Saba)" before Nov 21 is shown as "Banana".
   // The database record itself is not changed.
@@ -212,6 +212,37 @@ router.get("/mine", requireLogin, requireFarmer, async (req, res) => {
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: "We couldn't load your listings. Please try again." }); // 500
+  }
+});
+
+// ---- GET /api/listings/:id: ONE listing, for its details page (added Dec 3) ----
+// Example: GET /api/listings/abc123
+// It also sends up to 4 OTHER available listings of the same farmer ("More from this farmer").
+// ":id" is a route parameter. "/mine" is written ABOVE this route, so /api/listings/mine still
+// goes to My Listings (Express checks the routes from top to bottom and uses the first match).
+router.get("/:id", requireLogin, async (req, res) => {
+  try {
+    const doc = await adminDb.collection("listings").doc(req.params.id).get();
+    if (!doc.exists) {
+      return res.status(404).json({ error: "This listing doesn't exist anymore. The farmer may have deleted it." }); // 404
+    }
+    const listing = toJson(doc);
+    // The same privacy rule as the Marketplace: only the owner gets the phone number
+    if (listing.ownerId !== req.user.uid) delete listing.contactNumber;
+
+    // More from this farmer: their other listings that are still for sale, newest first
+    const others = await adminDb.collection("listings").where("ownerId", "==", listing.ownerId).get();
+    const more = others.docs
+      .map(toJson)
+      .filter((l) => l.id !== listing.id && l.status === "available")
+      .sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""))
+      .slice(0, 4);
+    for (const l of more) delete l.contactNumber;
+
+    res.status(200).json({ listing: listing, moreFromFarmer: more }); // 200 OK
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "We couldn't load this listing. Please try again." }); // 500
   }
 });
 

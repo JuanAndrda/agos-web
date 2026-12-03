@@ -804,3 +804,85 @@ GET   /api/orders/mine?hidden=true                 the orders I hid (also /recei
 ```
 
 **ConfirmDialog** uses the browser's `<dialog>` element: `showModal()` darkens the page, keeps Tab inside the box and closes on Esc. Cancel gets the focus first, so Enter never deletes by accident.
+
+
+## 21. Buyer and farmer features: details, profiles, following, dashboards, requests, messages (Dec 3)
+
+Goal: make the marketplace feel connected. Buyers can open a listing, visit the farmer, follow them, ask for crops they can't find, and chat. Farmers see what buyers want and can send an offer. Each role gets its own dashboard. We compared our site with our CC 207B app and kept only what fits a web marketplace (no AI assistant, no admin price entry).
+
+### New pages (client/src/pages)
+
+| Page | Address | Who | What it shows |
+| --- | --- | --- | --- |
+| `Dashboard.js` | `/` (after login) | both | Farmer: listings, stock, orders, waiting orders, sales, buyer demand, low stock. Buyer: orders, spending, followed farmers, new crops from them, open requests. Visitors still see the landing page (`Home.js`). |
+| `ListingDetails.js` | `/listings/:id` | both | One listing: big photo, price, kilos, town, harvest, notes, Add to cart, the seller box (Follow, Message farmer), and "More from this farmer". |
+| `FarmerProfile.js` | `/farmers/:id` | both | The farmer's name, towns, 4 numbers (crops for sale, kilos, completed sales, followers), Follow and Message, and all their crops for sale. |
+| `Following.js` | `/following` (heart icon) | buyers | The farmers I follow and their 3 newest crops. |
+| `Requests.js` | `/requests` | buyers | Post a crop request (crop, kilos, highest price, town, needed-by date, notes). Close, open again or delete it. |
+| `Demand.js` | `/demand` | farmers | All open buyer requests. "For crops I sell" filter, "New" since my last visit, and Message / Send offer buttons. |
+| `Messages.js` | `/messages`, `/messages/:otherId` | both | Inbox on the left, the chat on the right (one at a time on a phone). Farmers can send an offer; buyers accept or decline it. |
+
+New components: `FollowButton.js` (Follow / Following, asks before unfollowing, Undo) and `OfferForm.js` (the farmer's offer box). `ListingCard.js` is now clickable: the photo and the title open the details page, and the farmer's name opens the profile. `Navbar.js` has the new links and two new icons next to the Cart: **Messages** (with the unread number) and **Following** (buyers).
+
+### New endpoints (server)
+
+```
+GET    /api/listings/:id                       one listing + up to 4 more from the same farmer
+GET    /api/farmers/:id                        a farmer's profile                      (farmers.js)
+GET    /api/farmers/following/list             the farmers I follow (buyers)
+POST   /api/farmers/:id/follow                 follow (buyers)                         201 Created
+DELETE /api/farmers/:id/follow                 unfollow (buyers)
+GET    /api/requests                           open requests (expired ones hidden)     (requests.js)
+GET    /api/requests/mine                      my requests (buyers)
+POST   /api/requests                           post a request (buyers)                 201 Created
+PATCH  /api/requests/:id                       edit, or { status: "closed" / "open" }   (owner only, else 403)
+DELETE /api/requests/:id                       delete my request
+GET    /api/messages                           my conversations (inbox)                (messages.js)
+GET    /api/messages/unread                    { unread: 3 } for the icon
+GET    /api/messages/with/:otherId             one conversation (marks it read)
+POST   /api/messages/with/:otherId             send a text                             201 Created
+POST   /api/messages/with/:otherId/offers      the farmer sends an offer               201 Created
+PATCH  /api/messages/with/:otherId/offers/:id  { action: "accept" | "decline" | "withdraw" }
+GET    /api/dashboard                          the numbers for MY role                 (dashboard.js)
+```
+
+Every endpoint uses the same steps as `listings.js`: `requireLogin` (and `requireBuyer` or `requireFarmer`) checks the Firebase token, then we check the data (400), the owner (403), that it exists (404), that it hasn't changed (409), and answer with JSON.
+
+### New Firestore collections
+
+| Collection | One document is | Fields |
+| --- | --- | --- |
+| `follows/<buyerId>_<farmerId>` | one buyer follows one farmer | buyerId, buyerName, farmerId, farmerName, createdAt |
+| `requests/<id>` | one buyer request | crop, quantityKg, maxPricePerKg (or null), town, neededBy, notes, status (open/closed), buyerId, buyerName, createdAt |
+| `chats/<buyerId>_<farmerId>` | one conversation | buyerId, farmerId, participants, names, lastMessage, lastSenderId, lastAt, unread { uid: number } |
+| `chats/<id>/messages/<id>` | one message | senderId, senderName, type (text/offer), text or offer, createdAt |
+
+The ID of a follow and of a chat is made from the two people's IDs, so the same buyer can't follow the same farmer twice, and two people always get the same chat. Like listings and orders, only our server reads and writes these collections (`firestore.rules` says `if false` for the browser).
+
+### How an offer becomes an order
+
+1. The farmer presses **Send offer** in a chat (or on a buyer request in Demand). They choose one of their listings, the kilos, the price (they may give a discount), and the pickup and payment details.
+2. The offer is saved as a message with `status: "open"`. No kilos are taken yet.
+3. The buyer presses **Accept offer**. The server runs a **transaction** (like `POST /api/orders`): it reads the offer and the listing, checks the offer is still open and the kilos are still there, then in ONE step lowers the stock, makes an order that is already **accepted** (with the pickup and payment details), and marks the offer accepted. Two clicks can never make two orders.
+4. The order shows on both people's Orders page, and the farmer marks it completed after pickup, like any order.
+
+### Real-time
+
+We reuse the live signals from Dec 2 (`live.js`, `liveService.js`). After every message, follow, offer or order change, the server touches `live/user_<id>` of both people, so the other person's inbox, chat, unread number and dashboard reload by themselves. A new or closed request touches `live/requests`, which the Demand page and dashboards listen to.
+
+### Usability heuristics
+
+| Heuristic | Where |
+| --- | --- |
+| Visibility of system status | Unread number on Messages, "New" on requests, offer status in words, pop-up messages after every action |
+| Match with the real world | "Waiting for you", "Running low", "Most wanted crops", peso amounts, Philippine dates |
+| User control and freedom | Undo after unfollow, close a request and open it again, withdraw an offer |
+| Consistency | Same cards, buttons, panels and colors as the other pages; same 4 HTTP methods as listings |
+| Error prevention | "Are you sure?" before unfollow, delete request, accept, decline and withdraw; stock checked again when accepting |
+| Recognition, not recall | Crop picker and town box in the request form; the offer form starts with the listing's price and the kilos the buyer asked for |
+| Flexibility | Enter sends a message, Shift + Enter makes a new line; dashboard numbers are links to the details |
+| Minimalist design | Dashboards show 6 numbers and 4 short lists; details live on their own pages |
+| Help users with errors | Each field says what is wrong; server messages say what to do ("Only 3 kg is left now...") |
+| Help and documentation | Empty states explain the next step ("Open a listing and press Message farmer") |
+
+**Tested (emulators):** 72 API checks (details, profile, follow, requests, messages, offers including the stock check, dashboards, 400/401/403/404/409) and 51 browser checks at 1366 px and 390 px (dashboards, clickable cards, profile, Following, request form, Demand, a message and an offer arriving live in another window, accepting it, no sideways scroll, no console errors).
